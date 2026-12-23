@@ -22,6 +22,9 @@
     <!-- Runtime-requested from API 33. Refusing it costs the notifications, not the alarm. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Strictly opt-in (off by default, never requested at launch): checks local calendar for holidays & early events. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
     <!-- Lets the running timer and stopwatch be Live Updates (Android 16 QPR2+): install-time. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
@@ -166,6 +169,38 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/clock_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.StackedClockWidgetProvider"
+            android:label="@string/widget_stacked_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/stacked_clock_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HorizonWidgetProvider"
+            android:label="@string/widget_horizon_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/horizon_widget_info" />
         </receiver>
 
         <receiver

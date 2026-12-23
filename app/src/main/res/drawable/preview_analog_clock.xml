@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+
+    <!-- Expressive soft scalloped-circle analog clock face preview -->
+    <path
+        android:fillColor="#EADDFF"
+        android:pathData="M100,12 C148.6,12 188,51.4 188,100 C188,148.6 148.6,188 100,188 C51.4,188 12,148.6 12,100 C12,51.4 51.4,12 100,12 Z" />
+
+    <!-- Quarter hour ticks (12, 3, 6, 9) -->
+    <path android:fillColor="#4F378B" android:pathData="M97,24 h6 v16 h-6 z" />
+    <path android:fillColor="#4F378B" android:pathData="M97,160 h6 v16 h-6 z" />
+    <path android:fillColor="#4F378B" android:pathData="M24,97 h16 v6 h-16 z" />
+    <path android:fillColor="#4F378B" android:pathData="M160,97 h16 v6 h-16 z" />
+
+    <!-- Minor hour dots -->
+    <path android:fillColor="#79747E" android:pathData="M135,39.4 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M160.6,65 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M160.6,135 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M135,160.6 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M65,160.6 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M39.4,135 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M39.4,65 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#79747E" android:pathData="M65,39.4 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+
+    <!-- Hour hand (~10:10) -->
+    <path
+        android:strokeColor="#6750A4"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:pathData="M100,100 L66,76" />
+
+    <!-- Minute hand (~10:10) -->
+    <path
+        android:strokeColor="#7D5260"
+        android:strokeWidth="7.5"
+        android:strokeLineCap="round"
+        android:pathData="M100,100 L144,68" />
+
+    <!-- Centre pin -->
+    <path android:fillColor="#1D1B20" android:pathData="M100,100 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" />
+</vector>

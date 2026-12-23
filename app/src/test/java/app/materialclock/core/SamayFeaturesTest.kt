@@ -11,6 +11,7 @@ import java.util.Calendar
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SamayFeaturesTest {
 
@@ -122,5 +123,171 @@ class SamayFeaturesTest {
         assertEquals("8h 00m", app.materialclock.ui.screens.formatRunway(8 * 60))
         assertEquals("45m", app.materialclock.ui.screens.formatRunway(45))
         assertEquals("<1m", app.materialclock.ui.screens.formatRunway(0))
+    }
+
+    @Test
+    fun horizonTagFormats12hAnd24hCompactly() {
+        assertEquals("6:40a", app.materialclock.ui.screens.formatHorizonTag(LocalTime.of(6, 40), use24h = false))
+        assertEquals("12:05p", app.materialclock.ui.screens.formatHorizonTag(LocalTime.of(12, 5), use24h = false))
+        assertEquals("12:00a", app.materialclock.ui.screens.formatHorizonTag(LocalTime.of(0, 0), use24h = false))
+        assertEquals("06:40", app.materialclock.ui.screens.formatHorizonTag(LocalTime.of(6, 40), use24h = true))
+        assertEquals("19:15", app.materialclock.ui.screens.formatHorizonTag(LocalTime.of(19, 15), use24h = true))
+    }
+
+    @Test
+    fun horizonCalloutsFlipAdjacentAlarmsToOppositeLanesWithoutOverlap() {
+        val a1 = Alarm(id = 1, time = LocalTime.of(6, 40), days = Alarm.WEEKDAYS)
+        val a2 = Alarm(id = 2, time = LocalTime.of(7, 15), days = Alarm.WEEKDAYS)
+        val a3 = Alarm(id = 3, time = LocalTime.of(7, 20), days = Alarm.WEEKDAYS)
+        val pins = app.materialclock.ui.screens.collectHorizonPins(listOf(a1, a2, a3), now)
+
+        val placed = app.materialclock.ui.screens.layoutHorizonCallouts(
+            items = listOf(
+                Triple(pins[0], 100f, 44f),
+                Triple(pins[1], 112f, 44f),
+                Triple(pins[2], 114f, 44f),
+            ),
+            minX = 0f,
+            maxX = 320f,
+            minGap = 4f,
+            preferAbove = { true },
+        )
+
+        // First sits on top lane, second flips cleanly to bottom lane, dense 3rd yields cleanly instead of colliding.
+        assertEquals(2, placed.size)
+        assertEquals(true, placed[0].above)
+        assertEquals(false, placed[1].above)
+    }
+
+    @Test
+    fun learnedTimerChipsAppearOnlyAfterThreeRecentUses() {
+        val now = 1_800_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        var runs = emptyList<TimerRun>()
+        // Two uses of 4m -> still hidden.
+        runs = TimerHistory.record(runs, 240, now - 2 * dayMs)
+        runs = TimerHistory.record(runs, 240, now - dayMs)
+        assertTrue(TimerHistory.suggestions(runs, now).isEmpty())
+
+        // Third use within 30 days -> 4m surfaces.
+        runs = TimerHistory.record(runs, 240, now)
+        val first = TimerHistory.suggestions(runs, now)
+        assertEquals(listOf(240), first.map { it.durationSeconds })
+        assertEquals("4m", TimerHistory.formatChip(240))
+        assertEquals("1m 30s", TimerHistory.formatChip(90))
+        assertEquals("1h 15m", TimerHistory.formatChip(4500))
+
+        // Runs older than 30 days are ignored; more frequent recent duration ranks first.
+        runs = runs + listOf(
+            TimerRun(600, now - 40 * dayMs),
+            TimerRun(600, now - 35 * dayMs),
+            TimerRun(600, now - 31 * dayMs),
+            TimerRun(1500, now - 5 * dayMs),
+            TimerRun(1500, now - 4 * dayMs),
+            TimerRun(1500, now - 3 * dayMs),
+            TimerRun(1500, now - 1 * dayMs),
+        )
+        assertEquals(listOf(1500, 240), TimerHistory.suggestions(runs, now).map { it.durationSeconds })
+
+        // Forgetting removes the duration cleanly.
+        val afterForget = TimerHistory.forget(runs, 1500)
+        assertEquals(listOf(240), TimerHistory.suggestions(afterForget, now).map { it.durationSeconds })
+    }
+
+    @Test
+    fun weekendSkipSuggestsOnlyWhenRepeatingAlarmTargetsTomorrowMorning() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        // Friday 20:00 -> tomorrow is Saturday.
+        val fridayEvening = ZonedDateTime.of(2026, 12, 25, 20, 0, 0, 0, zone)
+        val weekdayOnly = Alarm(id = 1, time = LocalTime.of(7, 0), days = Alarm.WEEKDAYS)
+        assertEquals(
+            null,
+            HorizonSignals.evaluate(listOf(weekdayOnly), emptyList(), fridayEvening, emptySet(), calendarEnabled = false),
+        )
+
+        val everyDay = Alarm(id = 2, time = LocalTime.of(7, 0), days = DayOfWeek.entries.toSet())
+        // Friday 10:00 AM -> too early, stays quiet.
+        val fridayMorning = fridayEvening.withHour(10)
+        assertEquals(
+            null,
+            HorizonSignals.evaluate(listOf(everyDay), emptyList(), fridayMorning, emptySet(), calendarEnabled = false),
+        )
+
+        val suggestion = HorizonSignals.evaluate(
+            listOf(everyDay),
+            emptyList(),
+            fridayEvening,
+            emptySet(),
+            calendarEnabled = false,
+            locale = java.util.Locale.US,
+        )
+        assertTrue(suggestion is HorizonSuggestion.SkipAlarm)
+        val skip = suggestion as HorizonSuggestion.SkipAlarm
+        assertEquals(2L, skip.alarm.id)
+        assertEquals("Saturday", skip.reason)
+        assertEquals(false, skip.fromCalendar)
+
+        // Dismissing hides it for this weekend.
+        assertEquals(
+            null,
+            HorizonSignals.evaluate(listOf(everyDay), emptyList(), fridayEvening, setOf(skip.dismissKey), calendarEnabled = false),
+        )
+    }
+
+    @Test
+    fun calendarHolidaySkipsInIstAndFiltersNoiseWhileEarlyFlightSuggestsWakeTime() {
+        val ist = ZoneId.of("Asia/Kolkata")
+        // Wednesday 19:00 IST -> tomorrow is Thursday 2026-12-24.
+        val wedEvening = ZonedDateTime.of(2026, 12, 23, 19, 0, 0, 0, ist)
+        val workAlarm = Alarm(id = 10, time = LocalTime.of(7, 30), days = Alarm.WEEKDAYS)
+
+        // All-day events in Android CalendarContract use UTC midnight bounds.
+        val thuUtcStart = ZonedDateTime.of(2026, 12, 24, 0, 0, 0, 0, java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val friUtcStart = ZonedDateTime.of(2026, 12, 25, 0, 0, 0, 0, java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        // Minor observance / birthday / WFH must stay silent!
+        val noise = listOf(
+            CalendarEvent("Mom's Birthday", thuUtcStart, friUtcStart, allDay = true, calendarName = "Holidays in India"),
+            CalendarEvent("WFH", thuUtcStart, friUtcStart, allDay = true, calendarName = "Work"),
+            CalendarEvent("Mother's Day", thuUtcStart, friUtcStart, allDay = true, calendarName = "Holidays in India"),
+        )
+        assertEquals(
+            null,
+            HorizonSignals.evaluate(listOf(workAlarm), noise, wedEvening, emptySet(), calendarEnabled = true),
+        )
+
+        // Real public holiday on Thursday -> suggests skipping 7:30a!
+        val diwali = CalendarEvent("Diwali", thuUtcStart, friUtcStart, allDay = true, calendarName = "Holidays in India")
+        val holidaySuggestion = HorizonSignals.evaluate(
+            listOf(workAlarm),
+            listOf(diwali),
+            wedEvening,
+            emptySet(),
+            calendarEnabled = true,
+        )
+        assertTrue(holidaySuggestion is HorizonSuggestion.SkipAlarm)
+        assertEquals("Diwali", (holidaySuggestion as HorizonSuggestion.SkipAlarm).reason)
+        assertEquals(true, holidaySuggestion.fromCalendar)
+
+        // Early flight at 06:30 IST tomorrow (only 07:30 alarm exists) -> suggests 05:00 wake alarm (90m travel lead).
+        val flightStart = ZonedDateTime.of(2026, 12, 24, 6, 30, 0, 0, ist).toInstant().toEpochMilli()
+        val flight = CalendarEvent("Flight to Delhi", flightStart, flightStart + 7_200_000L, allDay = false)
+        val earlySuggestion = HorizonSignals.evaluate(
+            listOf(workAlarm),
+            listOf(flight),
+            wedEvening,
+            emptySet(),
+            calendarEnabled = true,
+        )
+        assertTrue(earlySuggestion is HorizonSuggestion.EarlyEvent)
+        val early = earlySuggestion as HorizonSuggestion.EarlyEvent
+        assertEquals(LocalTime.of(5, 0), early.suggestedWake)
+
+        // If user already has a 05:00 alarm armed, stay completely silent!
+        val earlyAlarm = Alarm(id = 11, time = LocalTime.of(5, 0), days = emptySet())
+        assertEquals(
+            null,
+            HorizonSignals.evaluate(listOf(workAlarm, earlyAlarm), listOf(flight), wedEvening, emptySet(), calendarEnabled = true),
+        )
     }
 }

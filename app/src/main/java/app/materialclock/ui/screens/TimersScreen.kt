@@ -13,8 +13,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,8 +72,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import app.materialclock.core.ClockTimer
+import app.materialclock.core.TimerHistory
 import app.materialclock.core.TimerState
+import app.materialclock.core.TimerSuggestion
 import app.materialclock.ui.theme.ClockFace
 import app.materialclock.ui.theme.Numerals
 import app.materialclock.ui.util.Haptic
@@ -83,8 +96,9 @@ import java.time.Duration
 /**
  * The timers tab, supporting both a serene single-timer hero and multiple concurrent timers.
  *
- * - **0 timers (or adding another)**: rolling readout, 10-digit keypad, and the logarithmic 3D
- *   [Winder] drum with momentum haptics.
+ * - **0 timers (or adding another)**: rolling readout, adaptive learned quick-fill chips (only once
+ *   a duration has been used ≥ 3 times recently), 10-digit keypad, and the logarithmic 3D [Winder]
+ *   drum with momentum haptics.
  * - **1 timer (or one focused from the list)**: the 300 dp `CircularWavyProgressIndicator` hero
  *   with an inline renameable label pill.
  * - **2+ timers**: a spring-animated list of expressive timer cards, each with its own live wavy
@@ -108,11 +122,15 @@ fun TimersScreen(
     timers: List<ClockTimer>,
     adding: Boolean,
     draft: Duration,
+    suggestions: List<TimerSuggestion> = emptyList(),
+    showSwipeHint: Boolean = false,
     nowElapsedMillis: Long,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onWind: (Int) -> Unit,
+    onTimerSwiped: () -> Unit = {},
+    onForgetSuggestion: (Int) -> Unit = {},
     onStart: () -> Unit,
     onCancelAdd: () -> Unit,
     onPauseResume: (Long) -> Unit,
@@ -145,12 +163,16 @@ fun TimersScreen(
         when (state) {
             TimerViewMode.SET -> SetTimer(
                 draft = draft,
+                suggestions = suggestions,
+                showSwipeHint = showSwipeHint,
                 canCancel = timers.isNotEmpty(),
                 onCancelAdd = onCancelAdd,
                 onDigit = onDigit,
                 onBackspace = onBackspace,
                 onClear = onClear,
                 onWind = onWind,
+                onTimerSwiped = onTimerSwiped,
+                onForgetSuggestion = onForgetSuggestion,
                 onStart = onStart,
             )
 
@@ -199,12 +221,16 @@ fun TimersScreen(
 @Composable
 private fun SetTimer(
     draft: Duration,
+    suggestions: List<TimerSuggestion>,
+    showSwipeHint: Boolean,
     canCancel: Boolean,
     onCancelAdd: () -> Unit,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onWind: (Int) -> Unit,
+    onTimerSwiped: () -> Unit,
+    onForgetSuggestion: (Int) -> Unit,
     onStart: () -> Unit,
 ) {
     val total = draft.seconds
@@ -247,8 +273,31 @@ private fun SetTimer(
             }
             Spacer(Modifier.height(4.dp))
         }
-        DraftReadout(hh, mm, ss, totalSeconds = total)
-        Spacer(Modifier.height((if (canCancel) 12.dp else 22.dp) - READOUT_OVERSHOOT))
+        DraftReadout(
+            hh = hh,
+            mm = mm,
+            ss = ss,
+            totalSeconds = total,
+            showSwipeHint = showSwipeHint,
+            onWind = onWind,
+            onUserDrag = onTimerSwiped,
+        )
+        AnimatedVisibility(
+            visible = suggestions.isNotEmpty(),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            LearnedTimerRow(
+                suggestions = suggestions,
+                selectedSeconds = total.toInt(),
+                onSelect = onWind,
+                onForget = onForgetSuggestion,
+                modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+            )
+        }
+        if (suggestions.isEmpty()) {
+            Spacer(Modifier.height((if (canCancel) 12.dp else 22.dp) - READOUT_OVERSHOOT))
+        }
         Keypad(onDigit = onDigit, onBackspace = onBackspace, onClear = onClear)
         Spacer(Modifier.height(10.dp))
         Winder(
@@ -256,6 +305,8 @@ private fun SetTimer(
             range = WIND_STOPS.indices,
             onValueChange = { onWind(WIND_STOPS[it]) },
             isMajor = { WIND_STOPS.getOrNull(it) in WIND_MAJORS },
+            showSwipeHint = showSwipeHint,
+            onUserDrag = onTimerSwiped,
         )
         Spacer(Modifier.height(10.dp))
         WidePill(
@@ -279,25 +330,246 @@ private fun SetTimer(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LearnedTimerRow(
+    suggestions: List<TimerSuggestion>,
+    selectedSeconds: Int,
+    onSelect: (Int) -> Unit,
+    onForget: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(suggestions, key = { it.durationSeconds }) { suggestion ->
+            val selected = selectedSeconds == suggestion.durationSeconds
+            val press = remember { MutableInteractionSource() }
+            val fill by animateColorAsState(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "chipFill",
+            )
+            val ink by animateColorAsState(
+                if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "chipInk",
+            )
+            Surface(
+                color = fill,
+                contentColor = ink,
+                shape = CircleShape,
+                modifier = Modifier
+                    .pressScale(press)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        interactionSource = press,
+                        indication = LocalIndication.current,
+                        hapticFeedbackEnabled = false,
+                        onClick = {
+                            haptics.play(Haptic.Tap)
+                            onSelect(suggestion.durationSeconds)
+                        },
+                        onLongClick = {
+                            haptics.play(Haptic.Delete)
+                            onForget(suggestion.durationSeconds)
+                        },
+                    ),
+            ) {
+                Text(
+                    text = TimerHistory.formatChip(suggestion.durationSeconds),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}
+
 private val READOUT_OVERSHOOT = 14.dp
+private const val MAX_TIMER_SECONDS = 99 * 3600 + 59 * 60 + 59
 
 /**
- * Mechanical-odometer timer draft (`00:25:00`): every one of the six digit slots animates
- * independently, so unchanged digits and both colons stay rock-solid still. Digits roll upward
- * when the duration grows and downward when it shrinks, while lead-in zeros fade their colour
- * smoothly without bouncing.
+ * Mechanical-odometer timer draft (`00:25:00`):
+ * - Every one of the six digit slots animates independently, so unchanged digits and both colons
+ *   stay rock-solid still.
+ * - Dragging vertically over `HH`, `MM`, or `SS` directly rolls hours, minutes, or seconds up/down
+ *   with tight mechanical ticks. Hairline vertical micro-chevrons and a one-time kinetic roll on
+ *   `MM` show the affordance with zero text.
  */
 @Composable
-private fun DraftReadout(hh: String, mm: String, ss: String, totalSeconds: Long) {
+private fun DraftReadout(
+    hh: String,
+    mm: String,
+    ss: String,
+    totalSeconds: Long,
+    showSwipeHint: Boolean,
+    onWind: (Int) -> Unit,
+    onUserDrag: () -> Unit,
+) {
     val six = "$hh$mm$ss"
     val firstReal = six.indexOfFirst { it in '1'..'9' }.let { if (it < 0) six.lastIndex else it }
     val prevTotal = remember { mutableStateOf(totalSeconds) }
     val increasing = totalSeconds >= prevTotal.value
     LaunchedEffect(totalSeconds) { prevTotal.value = totalSeconds }
 
+    val haptics = rememberHaptics()
+    val density = LocalDensity.current
+    val currentTotal by androidx.compose.runtime.rememberUpdatedState(totalSeconds)
+    val onWindState by androidx.compose.runtime.rememberUpdatedState(onWind)
+    val onUserDragState by androidx.compose.runtime.rememberUpdatedState(onUserDrag)
+
     val cap = 56.dp
     val litColor = MaterialTheme.colorScheme.onSurface
     val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+    val chevBaseColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    // One-time subtle kinetic nudge on the minutes pair when the user hasn't dragged yet.
+    val mmNudgeY = remember { Animatable(0f) }
+    var hintedThisSession by remember { mutableStateOf(false) }
+    LaunchedEffect(showSwipeHint) {
+        if (showSwipeHint && !hintedThisSession && currentTotal == 0L) {
+            hintedThisSession = true
+            kotlinx.coroutines.delay(450L)
+            if (currentTotal == 0L) {
+                val upPx = with(density) { -7.dp.toPx() }
+                val downPx = with(density) { 4.dp.toPx() }
+                mmNudgeY.animateTo(upPx, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+                mmNudgeY.animateTo(downPx, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+                mmNudgeY.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
+            }
+        }
+    }
+
+    @Composable
+    fun DigitPair(startIdx: Int, stepSeconds: Int, stepDp: Float, nudgeOffsetPx: Float = 0f) {
+        var draggingPair by remember { mutableStateOf(false) }
+        val chevAlpha by androidx.compose.animation.core.animateFloatAsState(
+            if (draggingPair) 0.68f else 0.22f,
+            MaterialTheme.motionScheme.fastEffectsSpec(),
+            label = "pairChev$startIdx",
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .drawWithContent {
+                    drawContent()
+                    val cx = size.width / 2f
+                    val hw = 4.5.dp.toPx()
+                    val hhPx = 2.6.dp.toPx()
+                    val stroke = 1.4.dp.toPx()
+                    val topY = 5.dp.toPx()
+                    val botY = size.height - 5.dp.toPx()
+                    val c = chevBaseColor.copy(alpha = chevAlpha)
+                    drawLine(c, Offset(cx - hw, topY + hhPx), Offset(cx, topY), stroke, StrokeCap.Round)
+                    drawLine(c, Offset(cx, topY), Offset(cx + hw, topY + hhPx), stroke, StrokeCap.Round)
+                    drawLine(c, Offset(cx - hw, botY - hhPx), Offset(cx, botY), stroke, StrokeCap.Round)
+                    drawLine(c, Offset(cx, botY), Offset(cx + hw, botY - hhPx), stroke, StrokeCap.Round)
+                }
+                .pointerInput(stepSeconds) {
+                    val stepPx = stepDp.dp.toPx()
+                    var accum = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            accum = 0f
+                            draggingPair = true
+                            onUserDragState()
+                        },
+                        onDragEnd = {
+                            accum = 0f
+                            draggingPair = false
+                        },
+                        onDragCancel = {
+                            accum = 0f
+                            draggingPair = false
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        accum -= dragAmount
+                        while (accum >= stepPx) {
+                            accum -= stepPx
+                            val next = (currentTotal.toInt() + stepSeconds).coerceIn(0, MAX_TIMER_SECONDS)
+                            if (next != currentTotal.toInt()) {
+                                haptics.play(if (next % (stepSeconds * 5) == 0) Haptic.Tap else Haptic.Segment)
+                                onWindState(next)
+                            }
+                        }
+                        while (accum <= -stepPx) {
+                            accum += stepPx
+                            val next = (currentTotal.toInt() - stepSeconds).coerceIn(0, MAX_TIMER_SECONDS)
+                            if (next != currentTotal.toInt()) {
+                                haptics.play(if (next % (stepSeconds * 5) == 0) Haptic.Tap else Haptic.Segment)
+                                onWindState(next)
+                            }
+                        }
+                    }
+                },
+        ) {
+            for (offset in 0..1) {
+                val idx = startIdx + offset
+                val ch = six[idx]
+                val digitColor by animateColorAsState(
+                    if (idx >= firstReal) litColor else dimColor,
+                    MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "digitColor$idx",
+                )
+                AnimatedContent(
+                    targetState = ch,
+                    transitionSpec = {
+                        val dir = if (increasing) 1 else -1
+                        (slideInVertically(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)) { dir * it / 2 } + fadeIn(
+                            androidx.compose.animation.core.tween(90),
+                        ))
+                            .togetherWith(
+                                slideOutVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) { -dir * it / 2 } + fadeOut(
+                                    androidx.compose.animation.core.tween(70),
+                                ),
+                            )
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "digitSlot$idx",
+                ) { digit ->
+                    Box(
+                        Modifier
+                            .padding(vertical = READOUT_OVERSHOOT)
+                            .graphicsLayer { translationY = nudgeOffsetPx },
+                    ) {
+                        Numerals(
+                            text = digit.toString(),
+                            capHeight = cap,
+                            color = digitColor,
+                            width = ClockFace.TIMER_WIDTH,
+                            weight = ClockFace.TIMER_WEIGHT,
+                            slashedZero = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ColonSlot(afterIdx: Int) {
+        val sepColor by animateColorAsState(
+            if (afterIdx > firstReal) litColor else dimColor,
+            MaterialTheme.motionScheme.fastEffectsSpec(),
+            label = "sepColor$afterIdx",
+        )
+        Box(Modifier.padding(vertical = READOUT_OVERSHOOT)) {
+            Numerals(
+                text = ":",
+                capHeight = cap,
+                color = sepColor,
+                width = ClockFace.TIMER_WIDTH,
+                weight = ClockFace.TIMER_WEIGHT,
+                slashedZero = true,
+            )
+        }
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -305,57 +577,11 @@ private fun DraftReadout(hh: String, mm: String, ss: String, totalSeconds: Long)
             contentDescription = "$hh hours, $mm minutes, $ss seconds"
         },
     ) {
-        six.forEachIndexed { idx, ch ->
-            if (idx == 2 || idx == 4) {
-                val sepColor by animateColorAsState(
-                    if (idx > firstReal) litColor else dimColor,
-                    MaterialTheme.motionScheme.fastEffectsSpec(),
-                    label = "sepColor$idx",
-                )
-                Box(Modifier.padding(vertical = READOUT_OVERSHOOT)) {
-                    Numerals(
-                        text = ":",
-                        capHeight = cap,
-                        color = sepColor,
-                        width = ClockFace.TIMER_WIDTH,
-                        weight = ClockFace.TIMER_WEIGHT,
-                        slashedZero = true,
-                    )
-                }
-            }
-            val digitColor by animateColorAsState(
-                if (idx >= firstReal) litColor else dimColor,
-                MaterialTheme.motionScheme.fastEffectsSpec(),
-                label = "digitColor$idx",
-            )
-            AnimatedContent(
-                targetState = ch,
-                transitionSpec = {
-                    val dir = if (increasing) 1 else -1
-                    (slideInVertically(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)) { dir * it / 2 } + fadeIn(
-                        androidx.compose.animation.core.tween(90),
-                    ))
-                        .togetherWith(
-                            slideOutVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) { -dir * it / 2 } + fadeOut(
-                                androidx.compose.animation.core.tween(70),
-                            ),
-                        )
-                        .using(SizeTransform(clip = false))
-                },
-                label = "digitSlot$idx",
-            ) { digit ->
-                Box(Modifier.padding(vertical = READOUT_OVERSHOOT)) {
-                    Numerals(
-                        text = digit.toString(),
-                        capHeight = cap,
-                        color = digitColor,
-                        width = ClockFace.TIMER_WIDTH,
-                        weight = ClockFace.TIMER_WEIGHT,
-                        slashedZero = true,
-                    )
-                }
-            }
-        }
+        DigitPair(startIdx = 0, stepSeconds = 3600, stepDp = 24f)
+        ColonSlot(afterIdx = 2)
+        DigitPair(startIdx = 2, stepSeconds = 60, stepDp = 16f, nudgeOffsetPx = mmNudgeY.value)
+        ColonSlot(afterIdx = 4)
+        DigitPair(startIdx = 4, stepSeconds = 1, stepDp = 14f)
     }
 }
 

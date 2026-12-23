@@ -3,26 +3,21 @@ package app.materialclock
 import android.app.Application
 import app.materialclock.alarm.ClockShortcuts
 import app.materialclock.alarm.ClockSurfaces
-import app.materialclock.widget.ClockWidgetRenderer
+import app.materialclock.widget.HorizonWidgetProvider
 import app.materialclock.widget.NextAlarmWidgetProvider
+import app.materialclock.widget.StackedClockWidgetProvider
 import app.materialclock.widget.TimerWidgetProvider
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
+import app.materialclock.widget.WidgetEntryPoints
 
 class ClockApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ClockSurfaces.onNextAlarmWidgetsRefresh = { NextAlarmWidgetProvider.refreshAll(it) }
         ClockSurfaces.onTimerWidgetsRefresh = { TimerWidgetProvider.refreshAll(it) }
+        ClockSurfaces.onStackedWidgetsRefresh = { StackedClockWidgetProvider.refreshAll(it) }
+        ClockSurfaces.onHorizonWidgetsRefresh = { HorizonWidgetProvider.refreshAll(it) }
+        ClockSurfaces.onPreviewsRefresh = { WidgetEntryPoints.refreshAllPreviews(it, force = true) }
         ClockShortcuts.publish(this)
-
-        @OptIn(DelicateCoroutinesApi::class)
-        GlobalScope.launch(Dispatchers.Default) {
-            ClockWidgetRenderer.publishPreview(this@ClockApplication)
-            NextAlarmWidgetProvider.publishPreview(this@ClockApplication)
-            TimerWidgetProvider.publishPreview(this@ClockApplication)
-        }
+        WidgetEntryPoints.refreshAllPreviews(this, force = false)
     }
 }

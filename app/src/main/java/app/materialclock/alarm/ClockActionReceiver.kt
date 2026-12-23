@@ -180,6 +180,7 @@ class ClockActionReceiver : BroadcastReceiver() {
         )
         val next = store.timersNow() + t
         store.putTimers(next)
+        store.recordTimerRun(seconds, nowWall)
         TimerScheduler.syncAll(context, next)
         ClockSurfaces.onTimersChanged(context)
     }

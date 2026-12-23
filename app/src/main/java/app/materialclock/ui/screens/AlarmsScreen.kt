@@ -161,9 +161,12 @@ fun AlarmsScreen(
     alarms: List<Alarm>,
     weekStart: WeekStart,
     nowMinuteMillis: Long = System.currentTimeMillis(),
+    suggestion: app.materialclock.core.HorizonSuggestion? = null,
     onToggle: (Long) -> Unit,
     onEdit: (Alarm) -> Unit,
     onCreateAt: (java.time.LocalTime) -> Unit = {},
+    onCreateSuggested: (java.time.LocalTime, String) -> Unit = { t, _ -> onCreateAt(t) },
+    onDismissSuggestion: (String) -> Unit = {},
     onDelete: (Alarm) -> Unit,
     onSkip: (Long, Boolean) -> Unit,
     contentPadding: PaddingValues,
@@ -183,8 +186,12 @@ fun AlarmsScreen(
             AlarmHorizon(
                 alarms = alarms,
                 now = now,
+                suggestion = suggestion,
                 onEditAlarm = onEdit,
                 onCreateAt = onCreateAt,
+                onCreateSuggested = onCreateSuggested,
+                onSkipAlarm = { id -> onSkip(id, true) },
+                onDismissSuggestion = onDismissSuggestion,
             )
             Column(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -204,6 +211,7 @@ fun AlarmsScreen(
         return
     }
     val rows = remember(alarms, now) { pairUp(alarms, now) }
+    var highlightedId by remember { mutableStateOf<Long?>(null) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
@@ -213,8 +221,13 @@ fun AlarmsScreen(
             AlarmHorizon(
                 alarms = alarms,
                 now = now,
+                suggestion = suggestion,
                 onEditAlarm = onEdit,
                 onCreateAt = onCreateAt,
+                onCreateSuggested = onCreateSuggested,
+                onSkipAlarm = { id -> onSkip(id, true) },
+                onDismissSuggestion = onDismissSuggestion,
+                onHighlightChange = { highlightedId = it },
                 modifier = Modifier.animateItem(),
             )
         }
@@ -224,6 +237,7 @@ fun AlarmsScreen(
                     alarm,
                     order,
                     now = now,
+                    highlighted = highlightedId == alarm.id,
                     onToggle = { onToggle(alarm.id) },
                     onEdit = { onEdit(alarm) },
                     onDelete = { onDelete(alarm) },
@@ -409,6 +423,7 @@ private fun AlarmTile(
     alarm: Alarm,
     order: List<DayOfWeek>,
     now: ZonedDateTime,
+    highlighted: Boolean = false,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -437,6 +452,11 @@ private fun AlarmTile(
         MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "tileCorner",
     )
+    val highlightBorder by animateColorAsState(
+        if (highlighted) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "tileHighlight",
+    )
     // arming pops the tile up for a beat; disarming lets it settle back a touch
     val pop = remember { Animatable(1f) }
     var lastArmed by remember { mutableStateOf(armed) }
@@ -455,19 +475,20 @@ private fun AlarmTile(
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
     val tileWidth = if (wide) (maxWidth - GRID_GAP) / 2 else maxWidth
-    val inset = CONTENT_INSET_DP.dp
+    val inset = (tileWidth * 0.095f).coerceIn(12.dp, CONTENT_INSET_DP.dp)
     // Sized to fill the tile's **width**, which is the only dimension the grid fixes. `06:40` and
     // `11:22` are one width now that the figures are tabular, so this is one answer for the grid.
     val fit = fittedTime(meridiem = meridiem, tileWidth = tileWidth, target = inset)
     val hourCap = fit.cap
     val meridiemFit = rememberMeridiemFit(meridiem, minutesText, hourCap, weight)
-    val timeToDays = hourCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp
+    val timeToDays = (hourCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
 
     val tileHeight = if (wide) inset * 2 + hourCap else inset * 2 + hourCap + timeToDays + SWITCH_ROW_VISIBLE_DP.dp
 
     Surface(
         color = container,
         shape = RoundedCornerShape(corner),
+        border = if (highlightBorder.alpha > 0.01f) androidx.compose.foundation.BorderStroke(2.dp, highlightBorder) else null,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = tileHeight)
@@ -494,21 +515,6 @@ private fun AlarmTile(
                 }
             },
     ) {
-            // The time and the repeat row are **pinned**, not centred, and the gap between them
-            // takes up the slack.
-            //
-            // The render measured two insets and they are the same number: numeral ink 18.1 dp down
-            // a 250 dp tile and the switch's visible track 18.2 dp up from the bottom. Both are
-            // [CONTENT_INSET_DP]. Even padding all round is the design rather than a preference,
-            // and centring the pair cannot produce it. Their combined height is about 34 dp short
-            // of what an even inset needs, and centring splits that surplus between the two ends:
-            // measured, 36 dp of air above and 35 below against 19 at the sides, close to double.
-            // Pinning both ends puts all 34 dp in the one place with nothing to compare it
-            // against.
-            //
-            // The bottom inset is short by [SWITCH_TOUCH_INSET_DP] on purpose: `Switch` hangs 8 dp
-            // of invisible touch target below its 32 dp track, so the row's *box* has to stop that
-            // much higher for the track you can see to land on the line.
             Box(Modifier.fillMaxSize()) {
                 DropdownMenu(menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
                     DropdownMenuItem(
@@ -532,7 +538,7 @@ private fun AlarmTile(
                     Row(
                         // Centred on the **advance box**, plus one grid-wide ink trim, so every tile's
                         // block moves by the same amount.
-                        modifier = m.padding(start = fit.padStart, end = fit.padEnd),
+                        modifier = m.padding(start = fit.padStart.coerceAtLeast(0.dp), end = fit.padEnd.coerceAtLeast(0.dp)),
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.Center,
                     ) {
@@ -618,39 +624,50 @@ private fun AlarmTile(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = inset, bottom = inset - SWITCH_TOUCH_INSET_DP.dp),
-                        verticalArrangement = Arrangement.spacedBy(timeToDays, Alignment.CenterVertically),
+                            .padding(top = inset, bottom = (inset - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(6.dp)),
+                        verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         numerals(Modifier.fillMaxWidth())
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            if (alarm.hasLetters()) {
-                                DayLetters(alarm, order, ink)
-                            } else {
+                        Column(Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.height(timeToDays))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                if (alarm.hasLetters()) {
+                                    BoxWithConstraints(Modifier.weight(1f).padding(end = 8.dp)) {
+                                        DayLetters(
+                                            alarm = alarm,
+                                            order = order,
+                                            ink = ink,
+                                            targetWidth = minOf(DAY_BLOCK_DP.dp, maxWidth),
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        alarm.dayWord(now),
+                                        style = dayStyle,
+                                        color = ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = dayStyle.fontSize),
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    )
+                                }
+                                toggle(Modifier)
+                            }
+                            if (note != null) {
                                 Text(
-                                    alarm.dayWord(now),
-                                    style = dayStyle,
-                                    color = ink,
+                                    note,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ink.copy(alpha = 0.8f),
                                     maxLines = 1,
-                                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = dayStyle.fontSize),
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
                                 )
                             }
-                            toggle(Modifier)
-                        }
-                        if (note != null) {
-                            Text(
-                                note,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ink.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
-                            )
                         }
                     }
                 }
@@ -659,34 +676,13 @@ private fun AlarmTile(
     }
 }
 
-/**
- * The repeat days, on the switch's own line.
- *
- * ## One text run, so the spacing is the font's
- *
- * Two earlier attempts gave each letter its own fixed-width box: first every box the same, then
- * each box sized to its own advance. Both are the same mistake in different clothes. A box
- * boundary is a wall the shaper cannot see across, so the side bearings the type designer drew get
- * overridden by an invented cell width and no kerning pair can apply. Equal boxes put 6.9 dp beside
- * `F` and 2.3 dp beside `T`; advance-sized boxes still left slack around every inactive letter,
- * because a light glyph is narrower than the bold cell it was centred in.
- *
- * So all seven are **one** [AnnotatedString], each letter a span carrying its own weight and
- * colour. The text engine then spaces them exactly as the font says to, which is the only
- * definition of "even" that the eye agrees with.
- *
- * ## And the block still cannot change width
- *
- * The switch sits beside this and must land in the same place on every tile, so the run is squeezed
- * to [DAY_BLOCK_DP] by a scale *derived* from its own measured width rather than tuned. A tile with
- * more bold letters squeezes a fraction harder (about 1.5 % between the extremes, some 0.2 dp on
- * a letter), and the block, and so the switch, does not move at all.
- *
- * [DAY_TRACKING_DP] is inside that squeeze, so tightening it hands the space straight to the
- * letters: block width fixed, tracking down, glyphs wider.
- */
 @Composable
-private fun DayLetters(alarm: Alarm, order: List<DayOfWeek>, ink: Color) {
+private fun DayLetters(
+    alarm: Alarm,
+    order: List<DayOfWeek>,
+    ink: Color,
+    targetWidth: Dp = DAY_BLOCK_DP.dp,
+) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val bold = ClockFace.capitals(DAY_CAP_DP.dp, ClockFace.CONDENSED, weight = DAY_WEIGHT_ON)
@@ -700,6 +696,8 @@ private fun DayLetters(alarm: Alarm, order: List<DayOfWeek>, ink: Color) {
                     SpanStyle(
                         // Weight is the state here too, matching the numerals above.
                         fontFamily = (if (on) bold else light).fontFamily,
+                        fontWeight = if (on) bold.fontWeight else light.fontWeight,
+                        fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.None,
                         color = if (on) ink else ink.copy(alpha = 0.30f),
                     )
                 ) {
@@ -711,10 +709,12 @@ private fun DayLetters(alarm: Alarm, order: List<DayOfWeek>, ink: Color) {
 
     // Tracking in em, so it rides the type size the way the rest of the face's tracking does.
     val style = bold.copy(
-        letterSpacing = with(density) { (DAY_TRACKING_DP.dp / bold.fontSize.toDp()).em },
+        fontSize = with(density) { (bold.fontSize.value / fontScale).sp },
+        letterSpacing = (DAY_TRACKING_DP / bold.fontSize.value).em,
     )
     val scaleX = with(density) {
-        DAY_BLOCK_DP.dp.toPx() / measurer.measure(text, style).size.width
+        val measured = measurer.measure(text, style).size.width.coerceAtLeast(1)
+        targetWidth.toPx() / measured
     }
 
     StretchedCaps(text = text, style = style, capHeight = DAY_CAP_DP.dp, scaleX = scaleX)
@@ -725,24 +725,18 @@ private val GRID_GAP = 12.dp
 
 private class AlarmRow(val alarms: List<Alarm>, val weights: List<Float>)
 
-/** Needs its day letters (a custom set of days) or a line of words, so it deserves the room. */
-private fun Alarm.isHeavy(now: ZonedDateTime) = hasLetters() || note(now) != null
-
 private fun Alarm.hasLetters() = !isOneShot && days.size != 7 && days != Alarm.WEEKDAYS && days != Alarm.WEEKENDS
 
 /**
- * Alarms in time order, two to a row. A tile with letters or words beside a light one (once,
- * every day, weekdays) takes two thirds of the row; two alike split it; the odd one out gets the
- * whole row and lays its words beside the clock.
+ * Alarms in time order, two equal columns per row so every paired tile keeps identical cap height
+ * and enough room for both "Tomorrow" and a 7-day strip beside its switch. An odd trailing alarm
+ * spans the full row and lays its words beside the clock.
  */
 private fun pairUp(alarms: List<Alarm>, now: ZonedDateTime): List<AlarmRow> = alarms.chunked(2).map { pair ->
     if (pair.size == 1) {
         AlarmRow(pair, listOf(1f))
     } else {
-        val (a, b) = pair
-        val heavyA = a.isHeavy(now)
-        val heavyB = b.isHeavy(now)
-        AlarmRow(pair, listOf(if (heavyA && !heavyB) 2f else 1f, if (heavyB && !heavyA) 2f else 1f))
+        AlarmRow(pair, listOf(1f, 1f))
     }
 }
 

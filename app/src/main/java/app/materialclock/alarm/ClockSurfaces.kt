@@ -12,10 +12,15 @@ object ClockSurfaces {
 
     var onNextAlarmWidgetsRefresh: ((Context) -> Unit)? = null
     var onTimerWidgetsRefresh: ((Context) -> Unit)? = null
+    var onStackedWidgetsRefresh: ((Context) -> Unit)? = null
+    var onHorizonWidgetsRefresh: ((Context) -> Unit)? = null
+    var onPreviewsRefresh: ((Context) -> Unit)? = null
 
     fun onAlarmsChanged(context: Context) {
         SamayTileService.requestUpdate(context)
         onNextAlarmWidgetsRefresh?.invoke(context)
+        onStackedWidgetsRefresh?.invoke(context)
+        onHorizonWidgetsRefresh?.invoke(context)
     }
 
     fun onTimersChanged(context: Context) {
@@ -25,7 +30,10 @@ object ClockSurfaces {
 
     fun onThemeChanged(context: Context) {
         ClockWidgetProvider.refreshAll(context)
+        onStackedWidgetsRefresh?.invoke(context)
+        onHorizonWidgetsRefresh?.invoke(context)
         onNextAlarmWidgetsRefresh?.invoke(context)
         onTimerWidgetsRefresh?.invoke(context)
+        onPreviewsRefresh?.invoke(context)
     }
 }

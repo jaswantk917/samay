@@ -65,6 +65,8 @@ fun Winder(
      */
     stepRadians: Float = 0.080f,
     isMajor: (Int) -> Boolean = { it % 5 == 0 },
+    showSwipeHint: Boolean = false,
+    onUserDrag: () -> Unit = {},
 ) {
     val snapSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val scope = rememberCoroutineScope()
@@ -72,6 +74,7 @@ fun Winder(
     val ridge = MaterialTheme.colorScheme.onSurfaceVariant
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val onChange by rememberUpdatedState(onValueChange)
+    val onDragReport by rememberUpdatedState(onUserDrag)
     val majorCheck by rememberUpdatedState(isMajor)
     val haptics = rememberHaptics()
 
@@ -84,6 +87,28 @@ fun Winder(
     }
 
     var settleJob by remember { mutableStateOf<Job?>(null) }
+    var hintedThisSession by remember { mutableStateOf(false) }
+
+    // One-time visual-only drum wobble when untouched, teaching horizontal winding without text.
+    androidx.compose.runtime.LaunchedEffect(showSwipeHint) {
+        if (showSwipeHint && !hintedThisSession && value == range.first) {
+            hintedThisSession = true
+            kotlinx.coroutines.delay(950L)
+            if (settleJob == null && value == range.first && pos == range.first.toFloat()) {
+                val base = range.first.toFloat()
+                animate(
+                    initialValue = base,
+                    targetValue = base + 2.4f,
+                    animationSpec = androidx.compose.animation.core.tween(320),
+                ) { v, _ -> pos = v }
+                animate(
+                    initialValue = pos,
+                    targetValue = base,
+                    animationSpec = snapSpec,
+                ) { v, _ -> pos = v }
+            }
+        }
+    }
 
     fun stepTo(newPos: Float, playEdgeThump: Boolean = true) {
         val minF = range.first.toFloat()
@@ -123,6 +148,7 @@ fun Winder(
                     onDragStart = {
                         settleJob?.cancel()
                         tracker.resetTracking()
+                        onDragReport()
                     },
                     onDragEnd = {
                         val pxPerSec = tracker.calculateVelocity().x
@@ -224,6 +250,18 @@ fun Winder(
                 cap = StrokeCap.Round,
             )
         }
+
+        // Whisper-quiet edge micro-chevrons showing the drum turns horizontally.
+        val chevColor = ridge.copy(alpha = 0.28f)
+        val chevW = 4.dp.toPx()
+        val chevH = 5.5.dp.toPx()
+        val chevStroke = 1.6.dp.toPx()
+        val leftX = 11.dp.toPx()
+        val rightX = size.width - 11.dp.toPx()
+        drawLine(chevColor, Offset(leftX + chevW, cy - chevH), Offset(leftX, cy), chevStroke, StrokeCap.Round)
+        drawLine(chevColor, Offset(leftX, cy), Offset(leftX + chevW, cy + chevH), chevStroke, StrokeCap.Round)
+        drawLine(chevColor, Offset(rightX - chevW, cy - chevH), Offset(rightX, cy), chevStroke, StrokeCap.Round)
+        drawLine(chevColor, Offset(rightX, cy), Offset(rightX - chevW, cy + chevH), chevStroke, StrokeCap.Round)
     }
 }
 

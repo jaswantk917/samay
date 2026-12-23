@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.BlurOn
@@ -78,7 +79,6 @@ import app.materialclock.ui.util.Haptic
 import app.materialclock.ui.util.SheetColumn
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.stateMorph
-import app.materialclock.widget.WidgetEntryPoints
 
 /**
  * The shared suite Settings sheet.
@@ -95,6 +95,7 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
 ) {
     var expandedKey by remember { mutableStateOf<String?>(null) }
+    var showWidgets by remember { mutableStateOf(false) }
     fun toggle(key: String) {
         expandedKey = if (expandedKey == key) null else key
     }
@@ -119,9 +120,19 @@ fun SettingsSheet(
             LookSection(settings, onChange)
             AlarmSection(settings, expandedKey, ::toggle, onChange)
             TimerSection(settings, onChange)
-            MoreSection(settings, expandedKey, ::toggle, onChange)
+            MoreSection(
+                settings = settings,
+                expandedKey = expandedKey,
+                onToggleExpand = ::toggle,
+                onOpenWidgets = { showWidgets = true },
+                onChange = onChange,
+            )
             SuiteFooter()
         }
+    }
+
+    if (showWidgets) {
+        WidgetsSheet(settings = settings, onDismiss = { showWidgets = false })
     }
 }
 
@@ -302,11 +313,34 @@ private fun AlarmSection(
             options = WeekStart.entries,
             valueLabel = { if (it == WeekStart.SYSTEM) "Phone" else it.label.take(3) },
             expanded = expandedKey == "weekStart",
-            position = CardPosition.BOTTOM,
+            position = CardPosition.MIDDLE,
             onToggleExpand = { onToggleExpand("weekStart") },
             onSelect = { v ->
                 onChange { it.copy(alarms = it.alarms.copy(weekStart = v)) }
                 onToggleExpand("weekStart")
+            },
+        )
+
+        var calendarGranted by remember { mutableStateOf(app.materialclock.data.LocalCalendarReader.hasPermission(context)) }
+        val calendarPermLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            calendarGranted = granted
+            onChange { it.copy(alarms = it.alarms.copy(calendarAwareness = granted)) }
+        }
+        SettingsSwitchRow(
+            icon = Icons.AutoMirrored.Rounded.EventNote,
+            title = "Calendar awareness",
+            checked = settings.alarms.calendarAwareness && calendarGranted,
+            position = CardPosition.BOTTOM,
+            onChange = { enable ->
+                if (!enable) {
+                    onChange { it.copy(alarms = it.alarms.copy(calendarAwareness = false)) }
+                } else if (calendarGranted) {
+                    onChange { it.copy(alarms = it.alarms.copy(calendarAwareness = true)) }
+                } else {
+                    calendarPermLauncher.launch(android.Manifest.permission.READ_CALENDAR)
+                }
             },
         )
     }
@@ -375,14 +409,13 @@ private fun MoreSection(
     settings: ClockSettings,
     expandedKey: String?,
     onToggleExpand: (String) -> Unit,
+    onOpenWidgets: () -> Unit,
     onChange: ((ClockSettings) -> ClockSettings) -> Unit,
 ) {
-    val context = LocalContext.current
-    val canPinWidget = remember(context) { WidgetEntryPoints.canPin(context) }
     val worldOn = settings.world.enabled
 
-    // Count visible rows so corners stay crisp regardless of whether World Clock or Pin is shown.
-    val total = 1 + (if (worldOn) 2 else 0) + (if (canPinWidget) 1 else 0) + 1
+    // Count visible rows so corners stay crisp regardless of whether World Clock sub-rows are shown.
+    val total = 1 + (if (worldOn) 2 else 0) + 1 + 1
     var cursor = 0
 
     SettingsSectionLabel("More")
@@ -426,15 +459,13 @@ private fun MoreSection(
             )
         }
 
-        if (canPinWidget) {
-            SettingsActionRow(
-                icon = Icons.Rounded.Widgets,
-                title = "Clock widget",
-                trailingText = "Add",
-                position = cardPosition(cursor++, total),
-                onClick = { WidgetEntryPoints.requestPin(context) },
-            )
-        }
+        SettingsActionRow(
+            icon = Icons.Rounded.Widgets,
+            title = "Widgets",
+            trailingText = "${app.materialclock.widget.WidgetKind.entries.size}",
+            position = cardPosition(cursor++, total),
+            onClick = onOpenWidgets,
+        )
 
         LicencesRow(position = cardPosition(cursor, total))
     }

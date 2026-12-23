@@ -93,6 +93,7 @@ object AlarmClockIntentHandler {
         )
         val next = store.timersNow() + timer
         store.putTimers(next)
+        store.recordTimerRun(lengthSeconds, nowWall)
         TimerScheduler.syncAll(context, next)
         ClockSurfaces.onTimersChanged(context)
         return Outcome(openUi = !skipUi, tab = Notifications.TAB_TIMERS)

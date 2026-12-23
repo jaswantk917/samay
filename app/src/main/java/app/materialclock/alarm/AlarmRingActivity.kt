@@ -20,6 +20,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -371,9 +373,12 @@ private fun RingingScreen(
 }
 
 /**
- * Tactile slide-to-dismiss pill: dragging morphs the knob into a cookie, ticks once across the
- * commit threshold, springs back if released early, and fires [onCommit] cleanly at the far end.
- * Screen readers can activate it directly via its click semantics action.
+ * Tactile slide-to-dismiss pill:
+ * - A traveling triple-chevron shimmer and gentle idle knob breath show the slide direction cleanly.
+ * - Tapping the track or knob hops the knob forward 28 dp with a crisp tick and springs it back,
+ *   teaching "slide me" purely through physics if a sleepy user pokes instead of dragging.
+ * - Dragging morphs the knob into a cookie, ticks once across the commit threshold, springs back
+ *   if released early, and fires [onCommit] cleanly at the far end.
  */
 @Composable
 private fun SlideActionPill(
@@ -392,6 +397,14 @@ private fun SlideActionPill(
     val knobInset = 8.dp
     val knobSize = trackHeight - knobInset * 2
 
+    val shimmerTransition = rememberInfiniteTransition(label = "slideShimmer")
+    val shimmerPhase by shimmerTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1_650, easing = LinearEasing)),
+        label = "shimmerPhase",
+    )
+
     BoxWithConstraints(
         modifier = modifier
             .height(trackHeight)
@@ -408,11 +421,45 @@ private fun SlideActionPill(
         contentAlignment = Alignment.CenterStart,
     ) {
         val maxDragPx = with(density) { (maxWidth - knobSize - knobInset * 2).toPx().coerceAtLeast(1f) }
+        val nudgePx = with(density) { 28.dp.toPx() }.coerceAtMost(maxDragPx * 0.35f)
+        val idleHopPx = with(density) { 5.dp.toPx() }
         val offsetX = remember { Animatable(0f) }
+        var dragging by remember { mutableStateOf(false) }
         var crossed by remember { mutableStateOf(false) }
         var committed by remember { mutableStateOf(false) }
         val progress = (offsetX.value / maxDragPx).coerceIn(0f, 1f)
         val knobShape = stateMorph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided, crossed)
+
+        // Subtle periodic knob invitation synced with the first pulse of the chevron shimmer.
+        val idleBreath = if (!dragging && !committed && offsetX.value < 0.5f) {
+            val t = (shimmerPhase / 0.34f).coerceIn(0f, 1f)
+            kotlin.math.sin(t * kotlin.math.PI).toFloat() * idleHopPx
+        } else {
+            0f
+        }
+
+        fun tapNudge() {
+            if (committed || dragging) return
+            haptics.play(Haptic.Segment)
+            scope.launch {
+                offsetX.animateTo(
+                    nudgePx,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.7f,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessHigh,
+                    ),
+                )
+                offsetX.animateTo(0f, springSpec)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(nudgePx) {
+                    detectTapGestures { tapNudge() }
+                },
+        )
 
         Text(
             text = text,
@@ -423,28 +470,44 @@ private fun SlideActionPill(
                 .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
         )
 
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.45f),
+        // Traveling triple-chevron shimmer showing rightward drag affordance.
+        androidx.compose.foundation.layout.Row(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 24.dp)
-                .size(28.dp)
-                .alpha((1f - progress * 1.2f).coerceIn(0f, 1f)),
-        )
+                .padding(end = 18.dp)
+                .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
+            horizontalArrangement = Arrangement.spacedBy((-12).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (i in 0..2) {
+                val center = 0.2f + i * 0.22f
+                val dist = kotlin.math.abs(shimmerPhase - center)
+                val glow = (1f - (dist / 0.28f)).coerceIn(0f, 1f)
+                val chevAlpha = 0.18f + 0.58f * glow
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = chevAlpha),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
 
         Box(
             modifier = Modifier
                 .padding(start = knobInset)
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .offset { IntOffset((offsetX.value + idleBreath).roundToInt(), 0) }
                 .size(knobSize)
                 .clip(knobShape)
                 .background(MaterialTheme.colorScheme.tertiary)
+                .pointerInput(nudgePx) {
+                    detectTapGestures { tapNudge() }
+                }
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
                         if (committed) return@rememberDraggableState
+                        dragging = true
                         val next = (offsetX.value + delta).coerceIn(0f, maxDragPx)
                         scope.launch { offsetX.snapTo(next) }
                         val nowCrossed = next >= maxDragPx * COMMIT_THRESHOLD
@@ -453,7 +516,9 @@ private fun SlideActionPill(
                             if (nowCrossed) haptics.play(Haptic.Threshold)
                         }
                     },
+                    onDragStarted = { dragging = true },
                     onDragStopped = {
+                        dragging = false
                         if (committed) return@draggable
                         if (offsetX.value >= maxDragPx * COMMIT_THRESHOLD) {
                             committed = true

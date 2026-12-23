@@ -70,16 +70,18 @@ class TimerWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        suspend fun publishPreview(context: Context) {
+        fun previewViews(context: Context, settings: ClockSettings): RemoteViews =
+            render(context, settings, emptyList())
+
+        suspend fun publishPreview(context: Context, force: Boolean = false) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
             if (!ClockStore.isUserUnlocked(context)) return
             val manager = AppWidgetManager.getInstance(context)
             val provider = component(context)
             val category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-            if (manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
-            val settings = ClockStore(context).settingsNow()
-            val views = render(context, settings, emptyList())
-            manager.setWidgetPreview(provider, category, views)
+            if (!force && manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
+            val views = previewViews(context, ClockStore(context).settingsNow())
+            runCatching { manager.setWidgetPreview(provider, category, views) }
         }
 
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {

@@ -23,6 +23,7 @@
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_clock_placeholder"
+    android:previewLayout="@layout/preview_widget_clock"
     android:description="@string/widget_description"
     android:configure="app.materialclock.widget.ClockWidgetConfigActivity"
     android:widgetFeatures="reconfigurable" />

@@ -2,6 +2,10 @@
 <resources>
     <string name="app_name">Samay</string>
     <string name="widget_description">An analog clock you can shape</string>
+    <string name="widget_stacked_label">Stacked clock</string>
+    <string name="widget_stacked_description">Bold stacked digital clock in a scalloped shape</string>
+    <string name="widget_horizon_label">Alarm horizon</string>
+    <string name="widget_horizon_description">24-hour solar curve with your upcoming alarms</string>
     <string name="widget_next_alarm_label">Next alarm</string>
     <string name="widget_next_alarm_description">Your next alarm at a glance, with Skip</string>
     <string name="widget_timer_label">Timer</string>

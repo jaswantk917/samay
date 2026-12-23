@@ -22,6 +22,8 @@ data class AlarmSettings(
     /** Seconds over which alarm volume gently ramps from quiet to full. **0 means immediate.** */
     val gradualVolumeSeconds: Int = 15,
     val weekStart: WeekStart = WeekStart.SYSTEM,
+    /** Opt-in on-device calendar check for tomorrow's holidays and early events. Off by default. */
+    val calendarAwareness: Boolean = false,
 )
 
 data class WorldClockSettings(

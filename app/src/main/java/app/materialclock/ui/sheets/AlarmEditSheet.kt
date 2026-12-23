@@ -1,17 +1,29 @@
 package app.materialclock.ui.sheets
 
-import androidx.compose.material.icons.outlined.AlarmOff
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.outlined.AlarmOff
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import app.materialclock.ui.util.rememberHaptics
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import app.materialclock.ui.util.Haptic
 import app.materialclock.ui.util.pressScale
+import app.materialclock.ui.util.rememberHaptics
+import kotlinx.coroutines.flow.drop
 import android.app.Activity
 import android.content.Intent
 import android.media.RingtoneManager
@@ -101,6 +113,8 @@ import java.util.Locale
 fun AlarmEditSheet(
     initial: Alarm,
     weekStart: WeekStart,
+    showSwipeHint: Boolean = false,
+    onNumberSwiped: () -> Unit = {},
     onDismiss: () -> Unit,
     /** The edited alarm, and whether its next ring should be skipped. */
     onSave: (Alarm, Boolean) -> Unit,
@@ -175,7 +189,11 @@ fun AlarmEditSheet(
             // The dial is still the library's own `ClockFace`, driven by the same `TimePickerState`
             // through an `AnalogTimePickerState`, so dragging, snapping and the auto-advance from
             // hour to minute are all unchanged.
-            WideTimeField(state = timeState)
+            WideTimeField(
+                state = timeState,
+                showSwipeHint = showSwipeHint,
+                onNumberSwiped = onNumberSwiped,
+            )
 
             // Small, but not nothing: the field's pills and the dial's pill are the same shape in
             // the same colour family, and with them touching they read as one container with a
@@ -332,7 +350,11 @@ fun AlarmEditSheet(
  * own display writes, so the dial follows without any wiring between them.
  */
 @Composable
-private fun WideTimeField(state: TimePickerState) {
+private fun WideTimeField(
+    state: TimePickerState,
+    showSwipeHint: Boolean = false,
+    onNumberSwiped: () -> Unit = {},
+) {
     val hour = if (state.is24hour) state.hour else ((state.hour % 12).takeIf { it != 0 } ?: 12)
     val onHour = state.selection == TimePickerSelectionMode.Hour
 
@@ -343,26 +365,38 @@ private fun WideTimeField(state: TimePickerState) {
     ) {
         FieldPill(
             text = "%02d".format(hour),
+            valueForDirection = state.hour,
             selected = onHour,
+            stepPxDp = 24f,
+            showSwipeHint = showSwipeHint && onHour,
+            onUserDrag = onNumberSwiped,
             onClick = { state.selection = TimePickerSelectionMode.Hour },
+            onStep = { delta ->
+                state.selection = TimePickerSelectionMode.Hour
+                state.hour = (state.hour + delta).mod(24)
+            },
         )
         Text(
             ":",
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
         FieldPill(
             text = "%02d".format(state.minute),
+            valueForDirection = state.minute,
             selected = !onHour,
+            stepPxDp = 16f,
+            showSwipeHint = showSwipeHint && !onHour,
+            onUserDrag = onNumberSwiped,
             onClick = { state.selection = TimePickerSelectionMode.Minute },
+            onStep = { delta ->
+                state.selection = TimePickerSelectionMode.Minute
+                state.minute = (state.minute + delta).mod(60)
+            },
         )
         if (!state.is24hour) {
-            Spacer(Modifier.width(10.dp))
-            // AM over PM has to come to exactly the pill's height, gap included, because the two
-            // columns sit side by side and any surplus reads as the meridiem being misaligned
-            // rather than as a generous gap. Both chip heights are therefore derived from the pill
-            // rather than set: whatever the digits' cap height becomes, this follows it.
+            Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(MERIDIEM_GAP)) {
                 MeridiemChip("AM", state.hour < 12) { if (state.hour >= 12) state.hour -= 12 }
                 MeridiemChip("PM", state.hour >= 12) { if (state.hour < 12) state.hour += 12 }
@@ -371,10 +405,67 @@ private fun WideTimeField(state: TimePickerState) {
     }
 }
 
+/**
+ * Hour or minute pill: tap to focus the dial, or drag vertically directly over the numerals to
+ * roll the value up/down one unit at a time without leaving the pill. Hairline top/bottom
+ * micro-chevrons and a one-time self-erasing kinetic nudge teach scrubbing without text.
+ */
 @Composable
-private fun FieldPill(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun FieldPill(
+    text: String,
+    valueForDirection: Int,
+    selected: Boolean,
+    stepPxDp: Float,
+    showSwipeHint: Boolean = false,
+    onUserDrag: () -> Unit = {},
+    onClick: () -> Unit,
+    onStep: (Int) -> Unit,
+) {
     val haptics = rememberHaptics()
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val onStepState by rememberUpdatedState(onStep)
+    val onUserDragState by rememberUpdatedState(onUserDrag)
+    val prevVal = remember { mutableStateOf(valueForDirection) }
+    val increasing = valueForDirection >= prevVal.value
+    LaunchedEffect(valueForDirection) { prevVal.value = valueForDirection }
+
+    var dragging by remember { mutableStateOf(false) }
+    val nudgeY = remember { androidx.compose.animation.core.Animatable(0f) }
+    var hintedThisSession by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showSwipeHint) {
+        if (showSwipeHint && !hintedThisSession) {
+            hintedThisSession = true
+            kotlinx.coroutines.delay(400L)
+            if (!dragging) {
+                val upPx = with(density) { -6.dp.toPx() }
+                val downPx = with(density) { 3.5.dp.toPx() }
+                nudgeY.animateTo(
+                    upPx,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.72f,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                    ),
+                )
+                nudgeY.animateTo(
+                    downPx,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.75f,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                    ),
+                )
+                nudgeY.animateTo(
+                    0f,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.65f,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                    ),
+                )
+            }
+        }
+    }
+
     val fill by androidx.compose.animation.animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -385,21 +476,106 @@ private fun FieldPill(text: String, selected: Boolean, onClick: () -> Unit) {
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "fieldInk",
     )
+    val chevAlpha by androidx.compose.animation.core.animateFloatAsState(
+        when {
+            dragging -> 0.72f
+            selected -> 0.36f
+            else -> 0.16f
+        },
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "fieldChevAlpha",
+    )
     Surface(
         color = fill,
         shape = CircleShape,
         interactionSource = press,
-        modifier = Modifier.pressScale(press),
+        modifier = Modifier
+            .pressScale(press)
+            .pointerInput(stepPxDp) {
+                val stepPx = stepPxDp.dp.toPx()
+                var accum = 0f
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        accum = 0f
+                        dragging = true
+                        onUserDragState()
+                    },
+                    onDragEnd = {
+                        accum = 0f
+                        dragging = false
+                    },
+                    onDragCancel = {
+                        accum = 0f
+                        dragging = false
+                    },
+                ) { change, dragAmount ->
+                    change.consume()
+                    // Dragging upward rolls higher numbers into view (+1); dragging downward lowers (-1).
+                    accum -= dragAmount
+                    while (accum >= stepPx) {
+                        accum -= stepPx
+                        onStepState(1)
+                    }
+                    while (accum <= -stepPx) {
+                        accum += stepPx
+                        onStepState(-1)
+                    }
+                }
+            },
         onClick = { if (!selected) haptics.play(Haptic.Tap); onClick() },
     ) {
-        Box(Modifier.padding(horizontal = 22.dp, vertical = FIELD_PAD_V)) {
-            Numerals(
-                text = text,
-                capHeight = FIELD_CAP,
-                color = ink,
-                width = 151f,
-                weight = 460,
-            )
+        Box(
+            modifier = Modifier.drawWithContent {
+                drawContent()
+                val cx = size.width / 2f
+                val hw = 4.5.dp.toPx()
+                val hhPx = 2.4.dp.toPx()
+                val stroke = 1.4.dp.toPx()
+                val topY = 5.5.dp.toPx()
+                val botY = size.height - 5.5.dp.toPx()
+                val c = ink.copy(alpha = chevAlpha)
+                drawLine(c, Offset(cx - hw, topY + hhPx), Offset(cx, topY), stroke, StrokeCap.Round)
+                drawLine(c, Offset(cx, topY), Offset(cx + hw, topY + hhPx), stroke, StrokeCap.Round)
+                drawLine(c, Offset(cx - hw, botY - hhPx), Offset(cx, botY), stroke, StrokeCap.Round)
+                drawLine(c, Offset(cx, botY), Offset(cx + hw, botY - hhPx), stroke, StrokeCap.Round)
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                Modifier
+                    .padding(horizontal = 18.dp, vertical = FIELD_PAD_V)
+                    .graphicsLayer { translationY = nudgeY.value },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                text.forEachIndexed { idx, ch ->
+                    AnimatedContent(
+                        targetState = ch,
+                        transitionSpec = {
+                            val dir = if (increasing) 1 else -1
+                            (slideInVertically(
+                                androidx.compose.animation.core.spring(
+                                    dampingRatio = 0.72f,
+                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                                ),
+                            ) { dir * it / 2 } + fadeIn(androidx.compose.animation.core.tween(80)))
+                                .togetherWith(
+                                    slideOutVertically { -dir * it / 2 } +
+                                        fadeOut(androidx.compose.animation.core.tween(60)),
+                                )
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "fieldDigit$idx",
+                    ) { digit ->
+                        Numerals(
+                            text = digit.toString(),
+                            capHeight = FIELD_CAP,
+                            color = ink,
+                            width = 142f,
+                            weight = 460,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -426,8 +602,13 @@ private fun MeridiemChip(text: String, selected: Boolean, onClick: () -> Unit) {
         interactionSource = press,
         onClick = { if (!selected) haptics.play(Haptic.Segment); onClick() },
     ) {
-        Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            Text(text, style = MaterialTheme.typography.labelLargeEmphasized)
+        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

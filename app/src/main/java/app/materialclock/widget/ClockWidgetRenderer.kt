@@ -40,7 +40,9 @@ object ClockWidgetRenderer {
 
     suspend fun update(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
         val store = ClockStore(context)
-        val config = store.widgetConfigNow(appWidgetId) ?: return
+        // Fall back to Classic on first pin so the widget renders immediately instead of showing an
+        // invisible placeholder before the user finishes configuring it.
+        val config = store.widgetConfigNow(appWidgetId) ?: WidgetConfig()
         val settings = store.settingsNow()
         val options = manager.getAppWidgetOptions(appWidgetId)
 
@@ -48,21 +50,28 @@ object ClockWidgetRenderer {
         manager.updateAppWidget(appWidgetId, views)
     }
 
+    /** Renders a live preview [RemoteViews] for the launcher picker and pin-widget dialog. */
+    fun previewViews(
+        context: Context,
+        settings: app.materialclock.data.ClockSettings,
+        config: WidgetConfig = app.materialclock.data.WidgetPreset.BLOOM.config,
+    ): RemoteViews {
+        val size = (180 * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(180)
+        return one(context, config, settings, size, size)
+    }
+
     /**
      * The widget picker's preview, drawn by the same renderer the placed widget uses (Android 15+).
-     * The system rate-limits this call, so it only runs when no preview is stored yet.
      */
-    suspend fun publishPreview(context: Context) {
+    suspend fun publishPreview(context: Context, force: Boolean = false) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        // the alarm receiver can start the app before first unlock, when settings can't be read
-        if (context.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked != true) return
+        if (!ClockStore.isUserUnlocked(context)) return
         val manager = AppWidgetManager.getInstance(context)
         val provider = ClockWidgetProvider.component(context)
         val category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-        if (manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
-        val size = (160 * context.resources.displayMetrics.density).roundToInt()
-        val views = one(context, WidgetConfig(), ClockStore(context).settingsNow(), size, size)
-        manager.setWidgetPreview(provider, category, views)
+        if (!force && manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
+        val views = previewViews(context, ClockStore(context).settingsNow())
+        runCatching { manager.setWidgetPreview(provider, category, views) }
     }
 
     /**

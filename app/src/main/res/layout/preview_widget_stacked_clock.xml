@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="4dp">
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_card_bg"
+        android:tint="#4F378B"
+        android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="12dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="07"
+            android:textColor="#EADDFF"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:textSize="52sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="-10dp"
+            android:text="15"
+            android:textColor="#FFD8E4"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:textSize="52sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Wed 23 · 7:15a"
+            android:textColor="#D0BCFF"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:textSize="12sp" />
+    </LinearLayout>
+</FrameLayout>

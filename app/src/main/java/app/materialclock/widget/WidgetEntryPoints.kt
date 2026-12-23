@@ -2,22 +2,35 @@ package app.materialclock.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
+import android.widget.RemoteViews
+import app.materialclock.data.ClockSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/** All five home-screen widgets shipped by Samay. */
+enum class WidgetKind(val title: String, val sizeLabel: String) {
+    ANALOG("Analog clock", "3 × 3"),
+    STACKED("Stacked digital", "2 × 2"),
+    HORIZON("Alarm horizon", "4 × 2"),
+    NEXT_ALARM("Next alarm", "3 × 2"),
+    TIMER("Quick timer", "3 × 2"),
+}
 
 /**
- * Ways to reach a widget that do not depend on the launcher offering them.
+ * Ways to reach and pin Samay's widgets from inside the app.
  *
- * `android:widgetFeatures="reconfigurable"` is documented as *"hints to the widget host, and do not
- * actually change the behavior of the widget"*, and in practice several shipping launchers have
- * never surfaced a reconfigure affordance at all. So the app carries its own list, and a placed
- * widget can always be edited from inside Settings even where the home screen offers no way in.
+ * Every pin request passes a live rendered [RemoteViews] in [AppWidgetManager.EXTRA_APPWIDGET_PREVIEW]
+ * so the launcher's "Add to home screen" sheet displays the real widget instead of an empty grid
+ * with an app icon.
  */
 object WidgetEntryPoints {
 
-    /** Open the editor for an already-placed widget. The ignored result is harmless: the activity
-     *  persists and pushes on Save, and the host is not waiting on anything. */
     fun reconfigure(context: Context, appWidgetId: Int) {
         context.startActivity(
             Intent(context, ClockWidgetConfigActivity::class.java)
@@ -31,30 +44,53 @@ object WidgetEntryPoints {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
 
-    /**
-     * Ask the launcher to place one.
-     *
-     * Most hosts do **not** run the configure activity for a pinned widget (they just drop it), so
-     * the success callback opens the editor itself. The callback carries the new
-     * `EXTRA_APPWIDGET_ID`, which is the only place that id is ever offered to us.
-     */
-    fun requestPin(context: Context) {
+    /** Pins [kind] with a live rendered preview in the launcher's confirmation sheet. */
+    fun requestPin(context: Context, kind: WidgetKind = WidgetKind.ANALOG, settings: ClockSettings = ClockSettings()) {
         if (!canPin(context)) return
-        val callback = PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, WidgetPinnedReceiver::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
-        AppWidgetManager.getInstance(context).requestPinAppWidget(
-            ClockWidgetProvider.component(context),
-            null,
-            callback,
-        )
+        val provider: ComponentName = when (kind) {
+            WidgetKind.ANALOG -> ClockWidgetProvider.component(context)
+            WidgetKind.STACKED -> StackedClockWidgetProvider.component(context)
+            WidgetKind.HORIZON -> HorizonWidgetProvider.component(context)
+            WidgetKind.NEXT_ALARM -> NextAlarmWidgetProvider.component(context)
+            WidgetKind.TIMER -> TimerWidgetProvider.component(context)
+        }
+        val preview: RemoteViews = when (kind) {
+            WidgetKind.ANALOG -> ClockWidgetRenderer.previewViews(context, settings)
+            WidgetKind.STACKED -> StackedClockWidgetProvider.previewViews(context, settings)
+            WidgetKind.HORIZON -> HorizonWidgetProvider.previewViews(context, settings)
+            WidgetKind.NEXT_ALARM -> NextAlarmWidgetProvider.previewViews(context, settings)
+            WidgetKind.TIMER -> TimerWidgetProvider.previewViews(context, settings)
+        }
+        val extras = Bundle().apply {
+            putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, preview)
+        }
+        val callback = if (kind == WidgetKind.ANALOG) {
+            PendingIntent.getBroadcast(
+                context,
+                kind.ordinal,
+                Intent(context, WidgetPinnedReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+        } else {
+            null
+        }
+        AppWidgetManager.getInstance(context).requestPinAppWidget(provider, extras, callback)
+    }
+
+    /** Refreshes Android 15+ launcher picker previews across all five widget providers. */
+    fun refreshAllPreviews(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            ClockWidgetRenderer.publishPreview(app, force)
+            StackedClockWidgetProvider.publishPreview(app, force)
+            HorizonWidgetProvider.publishPreview(app, force)
+            NextAlarmWidgetProvider.publishPreview(app, force)
+            TimerWidgetProvider.publishPreview(app, force)
+        }
     }
 }
 
-/** Receives the pin callback and opens the editor for the id the launcher just created. */
+/** Receives the pin callback for the configurable analog clock and opens its customizer. */
 class WidgetPinnedReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(

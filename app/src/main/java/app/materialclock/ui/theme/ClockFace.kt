@@ -125,7 +125,15 @@ object ClockFace {
 
     fun capitalSizeFor(capHeight: Dp): Dp = capHeight / CAPITAL_EM
 
-    private val cache = HashMap<Int, FontFamily>()
+    private data class FamilyKey(
+        val opsz: Int,
+        val width: Int,
+        val weight: Int,
+        val grade: Int,
+        val roundness: Int,
+    )
+
+    private val cache = HashMap<FamilyKey, FontFamily>()
 
     /** Google Sans Flex pinned to one point in axis space. */
     fun family(
@@ -135,19 +143,29 @@ object ClockFace {
         grade: Float = 0f,
         roundness: Float = 0f,
     ): FontFamily {
-        val key = (opticalSize.toInt() * 31 + width.toInt()) * 31 * 31 +
-            weight * 31 + grade.toInt() * 7 + roundness.toInt()
+        val clampedOpsz = opticalSize.coerceIn(6f, 144f)
+        val clampedWidth = width.coerceIn(25f, 151f)
+        val clampedWeight = weight.coerceIn(1, 1000)
+        val clampedGrade = grade.coerceIn(0f, 100f)
+        val clampedRound = roundness.coerceIn(0f, 100f)
+        val key = FamilyKey(
+            opsz = clampedOpsz.toInt(),
+            width = clampedWidth.toInt(),
+            weight = clampedWeight,
+            grade = clampedGrade.toInt(),
+            roundness = clampedRound.toInt(),
+        )
         return cache.getOrPut(key) {
             FontFamily(
                 Font(
                     resId = R.font.google_sans_flex,
-                    weight = FontWeight(weight.coerceIn(1, 1000)),
+                    weight = FontWeight(clampedWeight),
                     variationSettings = FontVariation.Settings(
-                        FontVariation.Setting("opsz", opticalSize.coerceIn(6f, 144f)),
-                        FontVariation.Setting("wdth", width.coerceIn(25f, 151f)),
-                        FontVariation.Setting("wght", weight.coerceIn(1, 1000).toFloat()),
-                        FontVariation.Setting("GRAD", grade.coerceIn(0f, 100f)),
-                        FontVariation.Setting("ROND", roundness.coerceIn(0f, 100f)),
+                        FontVariation.Setting("opsz", clampedOpsz),
+                        FontVariation.Setting("wdth", clampedWidth),
+                        FontVariation.Setting("wght", clampedWeight.toFloat()),
+                        FontVariation.Setting("GRAD", clampedGrade),
+                        FontVariation.Setting("ROND", clampedRound),
                     ),
                 ),
             )
@@ -155,17 +173,19 @@ object ClockFace {
     }
 
     /**
-     * A numeral style whose box hugs the glyphs.
+     * The meridiem's style, exposed so a caller can measure it before deciding its tracking.
      *
-     * `includeFontPadding = false` plus a trimmed line height is what makes the box predictable:
-     * left as-is, Android adds the font's own ascent/descent padding and every measurement taken
-     * off the concept renders lands in the wrong place by a different amount at each size.
+     * Explicit `fontWeight` + `FontSynthesis.None` prevent Android's accessibility "Bold text"
+     * (`fontWeightAdjustment`) from running `Typeface.create(tf, 700, false)` over our variable
+     * font and corrupting its `wdth`/`wght` axes.
      */
-    /** The meridiem's style, exposed so a caller can measure it before deciding its tracking. */
     fun capitals(capHeight: Dp, width: Float = 75f, weight: Int = 500, tracking: Float = 0f): TextStyle {
         val size = capitalSizeFor(capHeight)
+        val w = weight.coerceIn(1, 1000)
         return TextStyle(
-            fontFamily = family(opticalSize = size.value, width = width, weight = weight),
+            fontFamily = family(opticalSize = size.value, width = width, weight = w),
+            fontWeight = FontWeight(w),
+            fontSynthesis = FontSynthesis.None,
             fontSize = size.value.sp,
             letterSpacing = tracking.em,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -179,42 +199,47 @@ object ClockFace {
         tabular: Boolean = true,
         tracking: Float = 0f,
         slashedZero: Boolean = false,
-    ): TextStyle = TextStyle(
-        // opsz tracks the type size, clamped at the font's 144 max. Every one of the 30
-        // documented styles sets opsz equal to its point size; the Do is explicit.
-        fontFamily = family(
-            opticalSize = fontSizeFor(capHeight).value,
-            width = width,
-            weight = weight,
-        ),
-        fontSize = fontSizeFor(capHeight).value.sp,
-        letterSpacing = tracking.em,
-        /*
-         * Tabular by default, and the alarm grid uses it too.
-         *
-         * An earlier version of this comment argued the opposite, claiming tabular was right for a
-         * ticking stopwatch but wrong for a static alarm time, because the concept's tiles look
-         * proportional and forcing tabular "pads every 1 out to a zero's width". Measured against
-         * this binary at `wdth` 25, that last claim is simply not true: `one.tf` has 301 units of
-         * ink against `zero.tf`'s 344, so a tabular 1 here is 88% as wide as a 0, not half. At this
-         * width the tabular 1 carries a full flag and reads as a digit, not as a stick in a box.
-         *
-         * What proportional actually costs is measurable and large. Digit advances at `wdth` 25
-         * run from 324 (`1`) to 449 (`8`), a 39% spread, so a four-digit time varies from 0.645
-         * to 0.820 em. On a 174 dp tile that is a 45 dp swing in the block's width, which lands as
-         * a 22.6 dp swing in the side margins from one tile to the next. Tabular makes every time
-         * exactly one width, which is the only way a *grid* of times can line up with itself.
-         */
-        fontFeatureSettings = buildString {
-            append(if (tabular) "tnum, lnum" else "pnum, lnum")
-            // The concept's timer digits are slashed zeros. `zero` is a real feature on this
-            // binary, so this is the font's own alternate rather than anything drawn.
-            if (slashedZero) append(", zero")
-        },
-        // Leaving this on adds the font's own ascent/descent padding, and every measurement taken
-        // off the concept renders then lands wrong by a different amount at each size.
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-    )
+    ): TextStyle {
+        val w = weight.coerceIn(1, 1000)
+        return TextStyle(
+            // opsz tracks the type size, clamped at the font's 144 max. Every one of the 30
+            // documented styles sets opsz equal to its point size; the Do is explicit.
+            fontFamily = family(
+                opticalSize = fontSizeFor(capHeight).value,
+                width = width,
+                weight = w,
+            ),
+            fontWeight = FontWeight(w),
+            fontSynthesis = FontSynthesis.None,
+            fontSize = fontSizeFor(capHeight).value.sp,
+            letterSpacing = tracking.em,
+            /*
+             * Tabular by default, and the alarm grid uses it too.
+             *
+             * An earlier version of this comment argued the opposite, claiming tabular was right for a
+             * ticking stopwatch but wrong for a static alarm time, because the concept's tiles look
+             * proportional and forcing tabular "pads every 1 out to a zero's width". Measured against
+             * this binary at `wdth` 25, that last claim is simply not true: `one.tf` has 301 units of
+             * ink against `zero.tf`'s 344, so a tabular 1 here is 88% as wide as a 0, not half. At this
+             * width the tabular 1 carries a full flag and reads as a digit, not as a stick in a box.
+             *
+             * What proportional actually costs is measurable and large. Digit advances at `wdth` 25
+             * run from 324 (`1`) to 449 (`8`), a 39% spread, so a four-digit time varies from 0.645
+             * to 0.820 em. On a 174 dp tile that is a 45 dp swing in the block's width, which lands as
+             * a 22.6 dp swing in the side margins from one tile to the next. Tabular makes every time
+             * exactly one width, which is the only way a *grid* of times can line up with itself.
+             */
+            fontFeatureSettings = buildString {
+                append(if (tabular) "tnum, lnum" else "pnum, lnum")
+                // The concept's timer digits are slashed zeros. `zero` is a real feature on this
+                // binary, so this is the font's own alternate rather than anything drawn.
+                if (slashedZero) append(", zero")
+            },
+            // Leaving this on adds the font's own ascent/descent padding, and every measurement taken
+            // off the concept renders then lands wrong by a different amount at each size.
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+    }
 
     /**
      * Optical tracking for the condensed cut, in em, applied to **every** element of a time:
@@ -285,11 +310,12 @@ fun inkBounds(
             fontFamily = style.fontFamily,
             fontWeight = style.fontWeight ?: FontWeight.Normal,
             fontStyle = FontStyle.Normal,
-            fontSynthesis = FontSynthesis.All,
+            fontSynthesis = style.fontSynthesis ?: FontSynthesis.None,
         ).value as android.graphics.Typeface
         val paint = android.graphics.Paint().apply {
             this.typeface = typeface
-            textSize = with(density) { style.fontSize.toPx() }
+            // Geometric numerals are sized in dp (capHeight); remove system fontScale so ink fits its box at any text-size setting.
+            textSize = with(density) { (style.fontSize.value / fontScale).sp.toPx() }
             letterSpacing = style.letterSpacing.value
             // **Including the feature settings.** Leaving these off measured the font's default
             // figures while the caller rendered `tnum` ones, and at `wdth` 25 those are not close:
@@ -442,10 +468,14 @@ fun Numerals(
  */
 @Composable
 private fun InkTight(text: String, style: TextStyle, capHeight: Dp, modifier: Modifier) {
+    val density = LocalDensity.current
+    val fixedStyle = remember(style, density.fontScale) {
+        style.copy(fontSize = (style.fontSize.value / density.fontScale).sp)
+    }
     val measurer = rememberTextMeasurer()
-    val layout = remember(text, style) { measurer.measure(text, style) }
+    val layout = remember(text, fixedStyle) { measurer.measure(text, fixedStyle) }
     Layout(
-        content = { BasicText(text = text, style = style, maxLines = 1, softWrap = false) },
+        content = { BasicText(text = text, style = fixedStyle, maxLines = 1, softWrap = false) },
         modifier = modifier,
     ) { measurables, _ ->
         // Unbounded: a text box is taller than its ink, and handing it the reported height would

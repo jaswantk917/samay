@@ -17,16 +17,22 @@ import app.materialclock.alarm.ClockSurfaces
 import app.materialclock.alarm.Notifications
 import app.materialclock.alarm.TimerScheduler
 import app.materialclock.core.Alarm
+import app.materialclock.core.CalendarEvent
 import app.materialclock.core.ClockTimer
 import app.materialclock.core.Lap
 import app.materialclock.core.Stopwatch
+import app.materialclock.core.TimerRun
 import app.materialclock.core.TimerState
 import app.materialclock.core.WorldCity
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.GestureHints
+import app.materialclock.data.LocalCalendarReader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -90,8 +96,17 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         store.cities.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val timers: StateFlow<List<ClockTimer>> =
         store.timers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val timerHistory: StateFlow<List<TimerRun>> =
+        store.timerHistory.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val gestureHints: StateFlow<GestureHints> =
+        store.gestureHints.stateIn(viewModelScope, SharingStarted.Eagerly, GestureHints())
+    val dismissedHorizonKeys: StateFlow<Set<String>> =
+        store.dismissedHorizonKeys.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val stopwatch: StateFlow<Stopwatch> =
         store.stopwatch.stateIn(viewModelScope, SharingStarted.Eagerly, Stopwatch())
+
+    private val _calendarEvents = MutableStateFlow<List<CalendarEvent>>(emptyList())
+    val calendarEvents: StateFlow<List<CalendarEvent>> = _calendarEvents.asStateFlow()
 
     val homeZone: ZoneId = ZoneId.systemDefault()
 
@@ -106,6 +121,16 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
                 TimerScheduler.syncAll(ctx, activeTimers)
             }
             ClockSurfaces.onAlarmsChanged(ctx)
+            refreshCalendarEvents()
+        }
+    }
+
+    fun refreshCalendarEvents() = viewModelScope.launch {
+        val enabled = store.settingsNow().alarms.calendarAwareness
+        _calendarEvents.value = if (enabled && LocalCalendarReader.hasPermission(ctx)) {
+            LocalCalendarReader.readUpcoming(ctx, ZonedDateTime.now())
+        } else {
+            emptyList()
         }
     }
 
@@ -119,7 +144,20 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
             if (before.theme != after.theme) {
                 ClockSurfaces.onThemeChanged(ctx)
             }
+            if (before.alarms.calendarAwareness != after.alarms.calendarAwareness) {
+                refreshCalendarEvents()
+            }
         }
+    }
+
+    fun markNumberSwipeSeen() = viewModelScope.launch { store.markNumberSwipeSeen() }
+
+    fun markTimerSwipeSeen() = viewModelScope.launch { store.markTimerSwipeSeen() }
+
+    fun dismissHorizonSuggestion(key: String) = viewModelScope.launch { store.dismissHorizonKey(key) }
+
+    fun forgetTimerSuggestion(durationSeconds: Int) = viewModelScope.launch {
+        store.forgetTimerDuration(durationSeconds)
     }
 
     /* ── Alarms ─────────────────────────────────────────────────────────────────────────────── */
@@ -230,6 +268,7 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         timerDigits = ""
         val next = store.timersNow() + t
         store.putTimers(next)
+        store.recordTimerRun(total.seconds.toInt(), nowWall)
         TimerScheduler.syncAll(ctx, next)
         ClockSurfaces.onTimersChanged(ctx)
     }
@@ -337,10 +376,11 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     /** Seeds a brand-new alarm for the editor: the given [time], or the next round hour. */
     fun blankAlarm(
         time: LocalTime = LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0),
+        label: String = "",
     ): Alarm = Alarm(
         id = 0L,
         time = time.withSecond(0).withNano(0),
-        label = "",
+        label = label,
         days = emptySet<DayOfWeek>(),
     )
 }

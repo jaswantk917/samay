@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -82,7 +81,6 @@ import app.materialclock.ui.util.Haptic
 import app.materialclock.ui.util.LocalBlur
 import app.materialclock.ui.util.LocalSwipeLock
 import app.materialclock.ui.util.edgeBlur
-import app.materialclock.ui.util.pressMorph
 import app.materialclock.ui.util.rememberHaptics
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -173,8 +171,43 @@ fun ClockApp(
 
             val alarms by vm.alarms.collectAsStateWithLifecycle()
             val timers by vm.timers.collectAsStateWithLifecycle()
+            val timerHistory by vm.timerHistory.collectAsStateWithLifecycle()
+            val gestureHints by vm.gestureHints.collectAsStateWithLifecycle()
+            val dismissedHorizonKeys by vm.dismissedHorizonKeys.collectAsStateWithLifecycle()
+            val calendarEvents by vm.calendarEvents.collectAsStateWithLifecycle()
             val sw by vm.stopwatch.collectAsStateWithLifecycle()
             val minute by rememberWallTicker(60_000L)
+
+            // Refresh opt-in local calendar snapshot whenever Samay returns to the foreground.
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        vm.refreshCalendarEvents()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            val timerSuggestions = remember(timerHistory, minute) {
+                app.materialclock.core.TimerHistory.suggestions(timerHistory, minute)
+            }
+            val horizonSuggestion = remember(
+                alarms,
+                calendarEvents,
+                minute,
+                dismissedHorizonKeys,
+                settings.alarms.calendarAwareness,
+            ) {
+                app.materialclock.core.HorizonSignals.evaluate(
+                    alarms = alarms,
+                    events = calendarEvents,
+                    now = ZonedDateTime.now(),
+                    dismissedKeys = dismissedHorizonKeys,
+                    calendarEnabled = settings.alarms.calendarAwareness,
+                )
+            }
 
             if (timers.isEmpty() && addingTimer) {
                 addingTimer = false
@@ -246,6 +279,7 @@ fun ClockApp(
                                     alarms = alarms,
                                     weekStart = settings.alarms.weekStart,
                                     nowMinuteMillis = minute,
+                                    suggestion = horizonSuggestion,
                                     onToggle = { id ->
                                         val on = alarms.firstOrNull { it.id == id }?.enabled == true
                                         haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
@@ -253,6 +287,10 @@ fun ClockApp(
                                     },
                                     onEdit = { haptics.play(Haptic.Tap); editing = it },
                                     onCreateAt = { time -> editing = vm.blankAlarm(time) },
+                                    onCreateSuggested = { time, title ->
+                                        editing = vm.blankAlarm(time = time, label = title)
+                                    },
+                                    onDismissSuggestion = vm::dismissHorizonSuggestion,
                                     onSkip = vm::skipNext,
                                     onDelete = { alarm ->
                                         haptics.play(Haptic.Delete)
@@ -305,11 +343,15 @@ fun ClockApp(
                                     timers = timers,
                                     adding = addingTimer,
                                     draft = vm.draftDuration,
+                                    suggestions = timerSuggestions,
+                                    showSwipeHint = !gestureHints.timerSwipeSeen,
                                     nowElapsedMillis = now,
                                     onDigit = { haptics.play(Haptic.Tap); vm.pressDigit(it) },
                                     onBackspace = { haptics.play(Haptic.Tap); vm.backspace() },
                                     onClear = { haptics.play(Haptic.Delete); vm.clearDraft() },
                                     onWind = vm::windToSeconds,
+                                    onTimerSwiped = vm::markTimerSwipeSeen,
+                                    onForgetSuggestion = vm::forgetTimerSuggestion,
                                     onStart = {
                                         if (!vm.draftDuration.isZero) {
                                             haptics.play(Haptic.Confirm)
@@ -407,6 +449,8 @@ fun ClockApp(
                 AlarmEditSheet(
                     initial = draft,
                     weekStart = settings.alarms.weekStart,
+                    showSwipeHint = !gestureHints.numberSwipeSeen,
+                    onNumberSwiped = vm::markNumberSwipeSeen,
                     onDismiss = { editing = null },
                     onSave = { alarm, skip -> vm.saveAlarm(alarm, skip) },
                     onDelete = if (draft.id == 0L) null else ({ id -> vm.deleteAlarm(id) }),
@@ -472,7 +516,14 @@ private fun Header(
             val press = remember { MutableInteractionSource() }
             FilledTonalIconButton(
                 onClick = onSettings,
-                shape = pressMorph(MaterialShapes.Clover4Leaf, MaterialShapes.Cookie4Sided, press),
+                shapes = androidx.compose.material3.IconButtonDefaults.shapes(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    pressedShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                ),
+                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
                 interactionSource = press,
                 modifier = Modifier.size(48.dp),
             ) { Icon(Icons.Rounded.Settings, "Settings") }

@@ -13,6 +13,8 @@ import app.materialclock.core.Alarm
 import app.materialclock.core.ClockTimer
 import app.materialclock.core.Lap
 import app.materialclock.core.Stopwatch
+import app.materialclock.core.TimerHistory
+import app.materialclock.core.TimerRun
 import app.materialclock.core.TimerState
 import app.materialclock.core.WorldCity
 import app.materialclock.ui.theme.Palette
@@ -27,6 +29,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.prefs: DataStore<Preferences> by preferencesDataStore("clock")
+
+/** One-time kinetic affordances that erase themselves permanently once the user tries the gesture. */
+data class GestureHints(
+    val numberSwipeSeen: Boolean = false,
+    val timerSwipeSeen: Boolean = false,
+)
 
 /**
  * Everything that has to survive the process.
@@ -59,6 +67,18 @@ class ClockStore(private val context: Context) {
             ?: emptyList()
     }
     val timer: Flow<ClockTimer?> = timers.map { it.firstOrNull() }
+    val timerHistory: Flow<List<TimerRun>> = context.prefs.data.map { p ->
+        p[KEY_TIMER_HISTORY]?.let(::parseTimerHistory) ?: emptyList()
+    }
+    val gestureHints: Flow<GestureHints> = context.prefs.data.map { p ->
+        GestureHints(
+            numberSwipeSeen = p[KEY_HINT_NUMBER_SWIPE] ?: false,
+            timerSwipeSeen = p[KEY_HINT_TIMER_SWIPE] ?: false,
+        )
+    }
+    val dismissedHorizonKeys: Flow<Set<String>> = context.prefs.data.map { p ->
+        p[KEY_HORIZON_DISMISSED]?.let(::parseStringList)?.toSet() ?: emptySet()
+    }
     val stopwatch: Flow<Stopwatch> = context.prefs.data.map { p ->
         p[KEY_STOPWATCH]?.let(::parseStopwatch) ?: Stopwatch()
     }
@@ -88,6 +108,39 @@ class ClockStore(private val context: Context) {
 
     suspend fun putTimer(t: ClockTimer?) {
         putTimers(if (t == null) emptyList() else listOf(t))
+    }
+
+    suspend fun recordTimerRun(durationSeconds: Int, nowMillis: Long = System.currentTimeMillis()) {
+        if (durationSeconds <= 0) return
+        context.prefs.edit { p ->
+            val current = p[KEY_TIMER_HISTORY]?.let(::parseTimerHistory) ?: emptyList()
+            val updated = TimerHistory.record(current, durationSeconds, nowMillis)
+            p[KEY_TIMER_HISTORY] = encodeTimerHistory(updated)
+        }
+    }
+
+    suspend fun forgetTimerDuration(durationSeconds: Int) {
+        context.prefs.edit { p ->
+            val current = p[KEY_TIMER_HISTORY]?.let(::parseTimerHistory) ?: emptyList()
+            val updated = TimerHistory.forget(current, durationSeconds)
+            if (updated.isEmpty()) p.remove(KEY_TIMER_HISTORY) else p[KEY_TIMER_HISTORY] = encodeTimerHistory(updated)
+        }
+    }
+
+    suspend fun markNumberSwipeSeen() {
+        context.prefs.edit { it[KEY_HINT_NUMBER_SWIPE] = true }
+    }
+
+    suspend fun markTimerSwipeSeen() {
+        context.prefs.edit { it[KEY_HINT_TIMER_SWIPE] = true }
+    }
+
+    suspend fun dismissHorizonKey(key: String) {
+        context.prefs.edit { p ->
+            val current = p[KEY_HORIZON_DISMISSED]?.let(::parseStringList) ?: emptyList()
+            val updated = (current.filterNot { it == key } + key).takeLast(14)
+            p[KEY_HORIZON_DISMISSED] = encodeStringList(updated)
+        }
     }
 
     suspend fun putStopwatch(s: Stopwatch) {
@@ -214,6 +267,10 @@ class ClockStore(private val context: Context) {
         private val KEY_CITIES = stringPreferencesKey("cities")
         private val KEY_TIMER = stringPreferencesKey("timer")
         private val KEY_TIMERS = stringPreferencesKey("timers")
+        private val KEY_TIMER_HISTORY = stringPreferencesKey("timerHistory")
+        private val KEY_HINT_NUMBER_SWIPE = booleanPreferencesKey("hintNumberSwipe")
+        private val KEY_HINT_TIMER_SWIPE = booleanPreferencesKey("hintTimerSwipe")
+        private val KEY_HORIZON_DISMISSED = stringPreferencesKey("horizonDismissed")
         private val KEY_STOPWATCH = stringPreferencesKey("stopwatch")
         private val KEY_NEXT_ID = longPreferencesKey("nextId")
 
@@ -289,6 +346,7 @@ private fun Preferences.toSettings() = ClockSettings(
         snoozeMinutes = this[intPreferencesKey("snooze")] ?: 10,
         gradualVolumeSeconds = this[intPreferencesKey("gradualVolume")] ?: 15,
         weekStart = enumOr(this[stringPreferencesKey("weekStart")], WeekStart.SYSTEM),
+        calendarAwareness = this[booleanPreferencesKey("calendarAwareness")] ?: false,
     ),
     world = WorldClockSettings(
         showSeconds = this[booleanPreferencesKey("showSeconds")] ?: false,
@@ -313,6 +371,7 @@ private fun androidx.datastore.preferences.core.MutablePreferences.writeSettings
     this[intPreferencesKey("snooze")] = s.alarms.snoozeMinutes
     this[intPreferencesKey("gradualVolume")] = s.alarms.gradualVolumeSeconds
     this[stringPreferencesKey("weekStart")] = s.alarms.weekStart.name
+    this[booleanPreferencesKey("calendarAwareness")] = s.alarms.calendarAwareness
     this[booleanPreferencesKey("showSeconds")] = s.world.showSeconds
     this[stringPreferencesKey("hourFormat")] = s.world.hourFormat.name
     this[booleanPreferencesKey("worldTab")] = s.world.enabled
@@ -509,3 +568,28 @@ private fun parseStopwatch(s: String): Stopwatch = runCatching {
         },
     )
 }.getOrDefault(Stopwatch())
+
+private fun encodeTimerHistory(runs: List<TimerRun>) = JSONArray().apply {
+    runs.forEach { r ->
+        put(JSONObject().put("s", r.durationSeconds).put("t", r.startedAtMillis))
+    }
+}.toString()
+
+private fun parseTimerHistory(raw: String): List<TimerRun> = runCatching {
+    val arr = JSONArray(raw)
+    (0 until arr.length()).mapNotNull { i ->
+        runCatching {
+            val o = arr.getJSONObject(i)
+            val secs = o.getInt("s")
+            val at = o.getLong("t")
+            if (secs > 0 && at > 0L) TimerRun(secs, at) else null
+        }.getOrNull()
+    }
+}.getOrDefault(emptyList())
+
+private fun encodeStringList(items: List<String>) = JSONArray(items).toString()
+
+private fun parseStringList(raw: String): List<String> = runCatching {
+    val arr = JSONArray(raw)
+    (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotEmpty() } }
+}.getOrDefault(emptyList())
