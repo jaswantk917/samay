@@ -9,8 +9,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.TimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -91,6 +94,30 @@ fun PillDial(
         ClockFace.numerals(capHeight = 11.dp, width = 105f, weight = 500, tabular = false)
     }
 
+    val targetAngle = selectedAngle(state, minutes)
+    val targetRing = if (rings == 2 && state.hour !in 1..12) 1f else 0f
+    var dragging by remember { mutableStateOf(false) }
+    val animAngle = remember { androidx.compose.animation.core.Animatable(targetAngle) }
+    val animRing = remember { androidx.compose.animation.core.Animatable(targetRing) }
+    val handSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
+    LaunchedEffect(targetAngle, dragging) {
+        val current = animAngle.value
+        val twoPi = 2f * PI.toFloat()
+        var delta = (targetAngle - current) % twoPi
+        if (delta > PI.toFloat()) delta -= twoPi
+        if (delta < -PI.toFloat()) delta += twoPi
+        val goal = current + delta
+        if (dragging) {
+            animAngle.snapTo(goal)
+        } else {
+            animAngle.animateTo(goal, handSpec)
+        }
+    }
+    LaunchedEffect(targetRing, dragging) {
+        if (dragging) animRing.snapTo(targetRing) else animRing.animateTo(targetRing, handSpec)
+    }
+
     val label = if (minutes) "minutes" else "hour"
     Canvas(
         modifier = modifier
@@ -105,7 +132,12 @@ fun PillDial(
             }
             .pointerInput(minutes, rings) {
                 detectDragGestures(
-                    onDragEnd = { if (!minutes) onHourPicked() },
+                    onDragStart = { dragging = true },
+                    onDragCancel = { dragging = false },
+                    onDragEnd = {
+                        dragging = false
+                        if (!minutes) onHourPicked()
+                    },
                 ) { change, _ ->
                     apply(state, change.position, size.width.toFloat(), size.height.toFloat(), rings, minutes, null)
                 }
@@ -120,15 +152,11 @@ fun PillDial(
         )
 
         val margin = MARGIN_FRACTION * h
-        val selectedAngle = selectedAngle(state, minutes)
-        val selectedRing = if (rings == 2 && state.hour !in 1..12) 1 else 0
-        // The tip is solved with the *selected* label's own support, so the hand ends on the
-        // numeral rather than near it; the two must use the same inset or they drift apart.
         val selectedText = if (minutes) "%02d".format(state.minute) else currentValue(state, minutes).toString()
         val tip = place(
-            angle = selectedAngle,
+            angle = animAngle.value,
             w = w, h = h,
-            margin = margin + selectedRing * ringStep(h),
+            margin = margin + animRing.value * ringStep(h),
             half = measurer.measure(selectedText, labelStyle).size,
         )
 

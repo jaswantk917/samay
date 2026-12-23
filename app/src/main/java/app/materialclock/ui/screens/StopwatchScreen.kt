@@ -83,6 +83,7 @@ fun StopwatchScreen(
             leading = Icons.Rounded.Timer,
             label = "Stopwatch, $a minutes $b seconds $c hundredths" +
                 if (stopwatch.running) ", running" else ", stopped",
+            pulseSeparators = stopwatch.running,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
 
@@ -110,7 +111,12 @@ fun StopwatchScreen(
                 verticalArrangement = Arrangement.spacedBy(LAP_GAP),
             ) {
                 items(stopwatch.laps, key = { it.index }) { lap ->
-                    LapRow(lap, fastest == lap.index, slowest == lap.index)
+                    LapRow(
+                        lap = lap,
+                        isFastest = fastest == lap.index,
+                        isSlowest = slowest == lap.index,
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
@@ -331,31 +337,49 @@ private val LAP_ROW_HEIGHT = 48.dp
 private val LAP_GAP = 4.dp
 
 @Composable
-private fun LapRow(lap: Lap, isFastest: Boolean, isSlowest: Boolean) {
-    val badge = when {
-        isFastest -> MaterialTheme.colorScheme.tertiaryContainer
-        isSlowest -> MaterialTheme.colorScheme.errorContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val onBadge = when {
-        isFastest -> MaterialTheme.colorScheme.onTertiaryContainer
-        isSlowest -> MaterialTheme.colorScheme.onErrorContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+private fun LapRow(
+    lap: Lap,
+    isFastest: Boolean,
+    isSlowest: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val badge by androidx.compose.animation.animateColorAsState(
+        when {
+            isFastest -> MaterialTheme.colorScheme.tertiaryContainer
+            isSlowest -> MaterialTheme.colorScheme.errorContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "lapBadge",
+    )
+    val onBadge by androidx.compose.animation.animateColorAsState(
+        when {
+            isFastest -> MaterialTheme.colorScheme.onTertiaryContainer
+            isSlowest -> MaterialTheme.colorScheme.onErrorContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "lapOnBadge",
+    )
+    val badgeShape = app.materialclock.ui.util.stateMorph(
+        androidx.compose.material3.MaterialShapes.Circle,
+        androidx.compose.material3.MaterialShapes.Cookie9Sided,
+        isFastest,
+    )
     val (m, s, cs) = lap.split.stopwatchParts()
     val (tm, ts, tcs) = lap.total.stopwatchParts()
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(percent = 50),
-        modifier = Modifier.fillMaxWidth().height(LAP_ROW_HEIGHT),
+        modifier = modifier.fillMaxWidth().height(LAP_ROW_HEIGHT),
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(color = badge, shape = CircleShape, modifier = Modifier.size(28.dp)) {
+            Surface(color = badge, shape = badgeShape, modifier = Modifier.size(30.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         lap.index.toString(),

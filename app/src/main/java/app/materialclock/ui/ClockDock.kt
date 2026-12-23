@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import app.materialclock.ui.util.pressScale
 import kotlin.math.roundToInt
 
 /**
@@ -140,24 +141,40 @@ private fun DockItem(tab: Tab, selected: Boolean, dark: Boolean, onClick: () -> 
     // seed, and on a real wallpaper that put a navy chip inside a yellow-green app. `primary` is
     // the one accent role guaranteed to be the colour the rest of the screen is already using.
     val scheme = MaterialTheme.colorScheme
-    val container = when {
-        !selected -> Color.Transparent
-        dark -> scheme.primary
-        else -> scheme.surfaceContainer
-    }
-    val content = when {
-        !selected -> LocalContentColor.current
-        dark -> scheme.onPrimary
-        else -> scheme.onSurface
-    }
+    val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val container by androidx.compose.animation.animateColorAsState(
+        when {
+            !selected -> Color.Transparent
+            dark -> scheme.primary
+            else -> scheme.surfaceContainer
+        },
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "dockContainer",
+    )
+    val content by androidx.compose.animation.animateColorAsState(
+        when {
+            !selected -> LocalContentColor.current
+            dark -> scheme.onPrimary
+            else -> scheme.onSurface
+        },
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "dockContent",
+    )
     Row(
         modifier = Modifier
             .height(ITEM_HEIGHT)
+            .pressScale(press, pressed = 0.94f)
             .clip(RoundedCornerShape(24.dp))
             .background(container)
             // Role.Tab and the selected state are supplied here because the component supplies
             // neither. Without these three lines the whole pattern is inaccessible.
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .selectable(
+                selected = selected,
+                interactionSource = press,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .defaultMinSize(minWidth = ITEM_HEIGHT)
             .padding(horizontal = if (selected) 16.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,

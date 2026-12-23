@@ -113,11 +113,27 @@ object Notifications {
 
     /* ── Timer ──────────────────────────────────────────────────────────────────────────────── */
 
-    fun showTimer(context: Context, timer: ClockTimer) {
-        val running = timer.state == TimerState.RUNNING
+    fun showTimer(context: Context, timer: ClockTimer) = showTimers(context, listOf(timer))
+
+    fun showTimers(context: Context, timers: List<ClockTimer>) {
+        if (timers.isEmpty()) {
+            hideTimer(context)
+            return
+        }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        // Surface the soonest-expiring running timer first; fall back to the first paused one.
+        val primary = timers
+            .filter { it.state == TimerState.RUNNING }
+            .minByOrNull { it.deadlineElapsedMillis }
+            ?: timers.first()
+        val extraCount = timers.size - 1
+        val running = primary.state == TimerState.RUNNING
+        val baseTitle = primary.label.ifBlank { "Timer" }
+        val title = if (extraCount > 0) "$baseTitle · +$extraCount more" else baseTitle
+
         val b = NotificationCompat.Builder(context, CHANNEL_TIMER)
             .setSmallIcon(R.drawable.ic_stat_timer)
-            .setContentTitle(timer.label.ifBlank { "Timer" })
+            .setContentTitle(title)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -128,12 +144,12 @@ object Notifications {
             .addAction(
                 0,
                 if (running) "Pause" else "Resume",
-                broadcast(context, ClockActionReceiver.ACTION_TIMER_TOGGLE, 20),
+                broadcast(context, ClockActionReceiver.ACTION_TIMER_TOGGLE, 20, primary.id),
             )
-            .addAction(0, "+1 min", broadcast(context, ClockActionReceiver.ACTION_TIMER_ADD, 21))
-            .addAction(0, "Cancel", broadcast(context, ClockActionReceiver.ACTION_TIMER_CANCEL, 22))
+            .addAction(0, "+1 min", broadcast(context, ClockActionReceiver.ACTION_TIMER_ADD, 21, primary.id))
+            .addAction(0, "Cancel", broadcast(context, ClockActionReceiver.ACTION_TIMER_CANCEL, 22, primary.id))
 
-        val remaining = timer.remaining(SystemClock.elapsedRealtime())
+        val remaining = primary.remaining(nowElapsed)
         if (running) {
             // The platform ticks this. `when` is the moment it reaches zero.
             b.setUsesChronometer(true)
@@ -143,19 +159,19 @@ object Notifications {
         } else {
             b.setUsesChronometer(false)
                 .setShowWhen(false)
-                .setShortCriticalText(timer.pausedRemaining.clockFormat())
-                .setContentText("Paused · ${timer.pausedRemaining.clockFormat()}")
+                .setShortCriticalText(primary.pausedRemaining.clockFormat())
+                .setContentText("Paused · ${primary.pausedRemaining.clockFormat()}")
         }
         if (Build.VERSION.SDK_INT >= 37) {
             // Android 17's metric layout: the big ticking number Google Clock uses
             val value = if (running) {
                 NotificationCompat.Metric.TimeDifference.forTimer(
-                    SystemClock.elapsedRealtime() + remaining.toMillis(),
+                    nowElapsed + remaining.toMillis(),
                     NotificationCompat.Metric.TimeDifference.FORMAT_CHRONOMETER,
                 )
             } else {
                 NotificationCompat.Metric.TimeDifference.forPausedTimer(
-                    timer.pausedRemaining,
+                    primary.pausedRemaining,
                     NotificationCompat.Metric.TimeDifference.FORMAT_CHRONOMETER,
                 )
             }

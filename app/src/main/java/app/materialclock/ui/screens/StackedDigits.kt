@@ -1,8 +1,11 @@
 package app.materialclock.ui.screens
 
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,7 +61,24 @@ fun StackedDigits(
     modifier: Modifier = Modifier,
     leading: ImageVector? = null,
     label: String? = null,
+    pulseSeparators: Boolean = false,
 ) {
+    val dotAlpha = if (pulseSeparators) {
+        val infinite = rememberInfiniteTransition(label = "colonPulse")
+        val a by infinite.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.42f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 500),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "colonAlpha",
+        )
+        a
+    } else {
+        1f
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -79,6 +101,7 @@ fun StackedDigits(
                 color = color,
                 leading = leading.takeIf { i == 0 },
                 separator = i > 0,
+                separatorAlpha = dotAlpha,
             )
         }
     }
@@ -100,6 +123,7 @@ fun DigitRow(
     modifier: Modifier = Modifier,
     leading: ImageVector? = null,
     separator: Boolean = false,
+    separatorAlpha: Float = 1f,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         // The separator's own tabular cell, the same advance as a digit cell.
@@ -111,7 +135,7 @@ fun DigitRow(
                     tint = color,
                     modifier = Modifier.size(46.dp),
                 )
-                separator -> ColonDots(color)
+                separator -> ColonDots(color.copy(alpha = color.alpha * separatorAlpha))
             }
         }
         Numerals(

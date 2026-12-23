@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.snapshotFlow
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.Haptic
+import app.materialclock.ui.util.pressScale
 import android.app.Activity
 import android.content.Intent
 import android.media.RingtoneManager
@@ -372,24 +373,30 @@ private fun WideTimeField(state: TimePickerState) {
 
 @Composable
 private fun FieldPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "fieldFill",
+    )
+    val ink by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "fieldInk",
+    )
     Surface(
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
+        color = fill,
         shape = CircleShape,
-        onClick = onClick,
+        interactionSource = press,
+        modifier = Modifier.pressScale(press),
+        onClick = { if (!selected) haptics.play(Haptic.Tap); onClick() },
     ) {
         Box(Modifier.padding(horizontal = 22.dp, vertical = FIELD_PAD_V)) {
             Numerals(
                 text = text,
                 capHeight = FIELD_CAP,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
+                color = ink,
                 width = 151f,
                 weight = 460,
             )
@@ -399,20 +406,25 @@ private fun FieldPill(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MeridiemChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "meridiemFill",
+    )
+    val ink by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "meridiemInk",
+    )
     Surface(
-        modifier = Modifier.height(MERIDIEM_CHIP_H),
-        color = if (selected) {
-            MaterialTheme.colorScheme.tertiaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
-        contentColor = if (selected) {
-            MaterialTheme.colorScheme.onTertiaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        modifier = Modifier.height(MERIDIEM_CHIP_H).pressScale(press),
+        color = fill,
+        contentColor = ink,
         shape = CircleShape,
-        onClick = onClick,
+        interactionSource = press,
+        onClick = { if (!selected) haptics.play(Haptic.Segment); onClick() },
     ) {
         Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
             Text(text, style = MaterialTheme.typography.labelLargeEmphasized)

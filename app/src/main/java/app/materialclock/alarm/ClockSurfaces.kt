@@ -1,0 +1,31 @@
+package app.materialclock.alarm
+
+import android.content.Context
+import app.materialclock.widget.ClockWidgetProvider
+
+/**
+ * Single fan-out point when alarms, timers, or theme settings change, so home-screen widgets and
+ * the Quick Settings tile stay in sync whether the change came from the app, a notification button,
+ * a widget tap, or a voice command.
+ */
+object ClockSurfaces {
+
+    var onNextAlarmWidgetsRefresh: ((Context) -> Unit)? = null
+    var onTimerWidgetsRefresh: ((Context) -> Unit)? = null
+
+    fun onAlarmsChanged(context: Context) {
+        SamayTileService.requestUpdate(context)
+        onNextAlarmWidgetsRefresh?.invoke(context)
+    }
+
+    fun onTimersChanged(context: Context) {
+        SamayTileService.requestUpdate(context)
+        onTimerWidgetsRefresh?.invoke(context)
+    }
+
+    fun onThemeChanged(context: Context) {
+        ClockWidgetProvider.refreshAll(context)
+        onNextAlarmWidgetsRefresh?.invoke(context)
+        onTimerWidgetsRefresh?.invoke(context)
+    }
+}

@@ -3,6 +3,7 @@ package app.materialclock.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.materialclock.data.ClockStore
 import kotlinx.coroutines.CoroutineScope
@@ -20,14 +21,10 @@ import kotlinx.coroutines.launch
  * alarm set for 07:00 in Montréal must still be 07:00 after landing in Paris, which means the
  * absolute instant has to be recomputed rather than preserved.
  *
- * `MY_PACKAGE_REPLACED` is the one people forget: installing a new build tears down the old
- * process's alarms, and without it every debug install silently disarms the user's clock.
+ * ## Direct Boot safety
  *
- * ## goAsync
- *
- * Reading DataStore suspends and `onReceive` runs on the main thread with a hard deadline. The
- * pending result keeps the process alive across the coroutine; `finish()` must be reached on every
- * path or the receiver leaks and the system eventually kills the app for it.
+ * `alarmsSafe()` reads from the device-protected mirror when `LOCKED_BOOT_COMPLETED` arrives
+ * before the user has unlocked the phone, so an overnight reboot never drops the morning alarm.
  */
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -39,7 +36,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     ACTION_FIRE -> fire(app, intent.getLongExtra(EXTRA_ID, -1L))
                     ACTION_UPCOMING -> upcoming(app, intent.getLongExtra(EXTRA_ID, -1L))
-                    ACTION_TIMER_EXPIRED -> timerExpired(app)
+                    ACTION_TIMER_EXPIRED -> timerExpired(app, intent.getLongExtra(EXTRA_ID, -1L))
                     else -> reschedule(app)
                 }
             } finally {
@@ -49,32 +46,29 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     private suspend fun upcoming(context: Context, id: Long) {
-        val alarm = ClockStore(context).alarmsNow().firstOrNull { it.id == id } ?: return
+        val alarm = ClockStore(context).alarmsSafe().firstOrNull { it.id == id } ?: return
         val next = alarm.nextFire(java.time.ZonedDateTime.now()) ?: return
         Notifications.showUpcoming(context, alarm, next)
     }
 
     private suspend fun fire(context: Context, id: Long) {
         val store = ClockStore(context)
-        val alarm = store.alarmsNow().firstOrNull { it.id == id } ?: return
+        val alarms = store.alarmsSafe()
+        val alarm = alarms.firstOrNull { it.id == id } ?: return
         Notifications.hideUpcoming(context, id)
 
         // Clearing the snooze first matters: if the ring is what a snooze produced, leaving the
         // stamp in place would make `nextFire` keep returning a moment in the past forever.
-        val cleared = store.alarmsNow().map { a ->
+        val cleared = alarms.map { a ->
             when {
                 a.id != id -> a
-                // A one-shot has now happened. Disarm it rather than leave a dead row armed. That
-                // holds *including* when this ring came from a snooze, the case an earlier version
-                // missed: the snooze is that alarm's last occurrence, not an extra one, so
-                // a one-shot snoozed at 06:45 and then dismissed at 06:55 must end up off. Pressing
-                // Snooze again re-arms it, which is what ClockActionReceiver does deliberately.
                 a.isOneShot -> a.copy(enabled = false, snoozedUntilMillis = null)
                 else -> a.copy(snoozedUntilMillis = null)
             }
         }
-        store.putAlarms(cleared)
+        store.putAlarmsSafe(cleared)
         cleared.firstOrNull { it.id == id }?.let { AlarmScheduler.schedule(context, it) }
+        ClockSurfaces.onAlarmsChanged(context)
 
         ContextCompat.startForegroundService(
             context,
@@ -84,28 +78,40 @@ class AlarmReceiver : BroadcastReceiver() {
         )
     }
 
-    private suspend fun timerExpired(context: Context) {
+    private suspend fun timerExpired(context: Context, id: Long) {
+        if (!ClockStore.isUserUnlocked(context)) return
         val store = ClockStore(context)
-        store.timerNow() ?: return
-        // Clear the timer, don't leave it at zero. A finished countdown is not a paused one, and a
-        // stored timer at 00:00 makes the app open on a dead ring instead of the keypad.
-        store.putTimer(null)
-        // Only the ringer's own notification. An earlier version also posted a separate "Time's up"
-        // and the shade showed the same sentence twice, one dismissible and one not.
-        Notifications.hideTimer(context)
+        val current = store.timersNow()
+        val expired = current.firstOrNull { it.id == id }
+            ?: current.firstOrNull { it.state == app.materialclock.core.TimerState.RUNNING }
+            ?: return
+        val remaining = current.filterNot { it.id == expired.id }
+        store.putTimers(remaining)
+        TimerScheduler.cancel(context, expired.id)
+        TimerScheduler.syncAll(context, remaining)
+        ClockSurfaces.onTimersChanged(context)
         ContextCompat.startForegroundService(
             context,
-            Intent(context, AlarmService::class.java).setAction(AlarmService.ACTION_START_TIMER),
+            Intent(context, AlarmService::class.java)
+                .setAction(AlarmService.ACTION_START_TIMER)
+                .putExtra(EXTRA_ID, expired.id)
+                .putExtra(AlarmRingActivity.EXTRA_LABEL, expired.label),
         )
     }
 
     private suspend fun reschedule(context: Context) {
         val store = ClockStore(context)
         Notifications.ensureChannels(context)
-        AlarmScheduler.scheduleAll(context, store.alarmsNow())
-        // A reboot resets elapsedRealtime, so any stored deadline is meaningless. Rebuild the
-        // timer's notification from what survived and let the store's own clamp decide.
-        store.timerNow()?.let { TimerScheduler.sync(context, it) }
+        AlarmScheduler.scheduleAll(context, store.alarmsSafe())
+        ClockSurfaces.onAlarmsChanged(context)
+        if (ClockStore.isUserUnlocked(context)) {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val nowWall = System.currentTimeMillis()
+            val rebased = store.timersNow().mapNotNull { it.rebaseAfterBoot(nowElapsed, nowWall) }
+            store.putTimers(rebased)
+            TimerScheduler.syncAll(context, rebased)
+            ClockSurfaces.onTimersChanged(context)
+        }
     }
 
     companion object {

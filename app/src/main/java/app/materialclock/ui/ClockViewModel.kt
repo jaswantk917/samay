@@ -3,16 +3,17 @@ package app.materialclock.ui
 import android.app.Application
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.materialclock.alarm.AlarmScheduler
 import app.materialclock.alarm.AlarmService
+import app.materialclock.alarm.ClockSurfaces
 import app.materialclock.alarm.Notifications
 import app.materialclock.alarm.TimerScheduler
 import app.materialclock.core.Alarm
@@ -33,6 +34,7 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * A frame-paced clock, for anything that has to look continuous.
@@ -72,13 +74,8 @@ fun rememberWallTicker(periodMillis: Long = 1000L): State<Long> =
  * The whole app's state, read from and written to [ClockStore].
  *
  * Nothing is held in memory as the source of truth. Every mutation writes the store and the flows
- * come back around. That is what makes a notification button and an on-screen button the same
- * operation, and what makes the app correct after being killed. The cost is one extra hop per
- * press, which for a clock is free.
- *
- * Scheduling is a *consequence* of a write, not a parallel path: `AlarmScheduler` and
- * `TimerScheduler` are called with the value that was just persisted, so the store and
- * `AlarmManager` cannot disagree.
+ * come back around. That is what makes a notification button, a widget tap, a voice intent, and
+ * an on-screen button the same operation.
  */
 class ClockViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -91,8 +88,8 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         store.alarms.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val cities: StateFlow<List<WorldCity>> =
         store.cities.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val timer: StateFlow<ClockTimer?> =
-        store.timer.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val timers: StateFlow<List<ClockTimer>> =
+        store.timers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val stopwatch: StateFlow<Stopwatch> =
         store.stopwatch.stateIn(viewModelScope, SharingStarted.Eagerly, Stopwatch())
 
@@ -103,20 +100,26 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         // on launch is cheap and covers both without a separate first-run flag.
         viewModelScope.launch {
             Notifications.ensureChannels(ctx)
-            AlarmScheduler.scheduleAll(ctx, store.alarmsNow())
+            AlarmScheduler.scheduleAll(ctx, store.alarmsSafe())
+            val activeTimers = store.timersNow()
+            if (activeTimers.isNotEmpty()) {
+                TimerScheduler.syncAll(ctx, activeTimers)
+            }
+            ClockSurfaces.onAlarmsChanged(ctx)
         }
     }
 
     /* ── Settings ───────────────────────────────────────────────────────────────────────────── */
 
-    /**
-     * Returns Unit, not the Job, so it can be passed where `((ClockSettings) -> ClockSettings) ->
-     * Unit` is expected. Nothing else has to be notified: silence-after, snooze length and the
-     * timer sound are all read from the store at the moment they are needed, by whichever receiver
-     * or service needs them.
-     */
     fun updateSettings(block: (ClockSettings) -> ClockSettings) {
-        viewModelScope.launch { store.update(block) }
+        viewModelScope.launch {
+            val before = store.settingsNow()
+            store.update(block)
+            val after = store.settingsNow()
+            if (before.theme != after.theme) {
+                ClockSurfaces.onThemeChanged(ctx)
+            }
+        }
     }
 
     /* ── Alarms ─────────────────────────────────────────────────────────────────────────────── */
@@ -129,13 +132,14 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         next.firstOrNull { it.id == id }?.let { a ->
             if (a.enabled) AlarmScheduler.schedule(ctx, a) else AlarmScheduler.cancel(ctx, id)
         }
+        ClockSurfaces.onAlarmsChanged(ctx)
     }
 
-    /** Insert or replace. A null [Alarm.id] of 0 means "new", which is what the sheet sends. */
+    /** Insert or replace. An [Alarm.id] of 0 means "new", which is what the sheet sends. */
     fun saveAlarm(draft: Alarm, skipNext: Boolean = false) = viewModelScope.launch {
         val id = if (draft.id == 0L) store.nextId() else draft.id
         val alarm = draft.copy(id = id, snoozedUntilMillis = null, skippedAtMillis = null)
-            .let { if (skipNext) it.withSkip(true, java.time.ZonedDateTime.now()) else it }
+            .let { if (skipNext) it.withSkip(true, ZonedDateTime.now()) else it }
         val current = store.alarmsNow()
         val next = if (current.any { it.id == id }) {
             current.map { if (it.id == id) alarm else it }
@@ -144,19 +148,22 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         }
         store.putAlarms(next.sortedWith(compareBy({ it.time.hour }, { it.time.minute })))
         AlarmScheduler.schedule(ctx, alarm)
+        ClockSurfaces.onAlarmsChanged(ctx)
     }
 
     /** Passes over the next ring of a repeating alarm, or undoes that. */
     fun skipNext(id: Long, skip: Boolean) = viewModelScope.launch {
-        val now = java.time.ZonedDateTime.now()
+        val now = ZonedDateTime.now()
         val next = store.alarmsNow().map { a -> if (a.id == id) a.withSkip(skip, now) else a }
         store.putAlarms(next)
         next.firstOrNull { it.id == id }?.let { AlarmScheduler.schedule(ctx, it) }
+        ClockSurfaces.onAlarmsChanged(ctx)
     }
 
     fun deleteAlarm(id: Long) = viewModelScope.launch {
         AlarmScheduler.cancel(ctx, id)
         store.putAlarms(store.alarmsNow().filterNot { it.id == id })
+        ClockSurfaces.onAlarmsChanged(ctx)
     }
 
     /* ── World clock ────────────────────────────────────────────────────────────────────────── */
@@ -170,7 +177,7 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         store.putCities(store.cities.first().filterNot { it.zone == zone })
     }
 
-    /* ── Timer ──────────────────────────────────────────────────────────────────────────────── */
+    /* ── Timers ─────────────────────────────────────────────────────────────────────────────── */
 
     /**
      * Digits fill from the right the way every phone keypad works: "2", "5" reads as 25 seconds,
@@ -198,7 +205,6 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         timerDigits = timerDigits.dropLast(1)
     }
 
-    /** The winder. Sets whole minutes, which is what a spring-wound dial can actually express. */
     fun clearDraft() {
         timerDigits = ""
     }
@@ -211,47 +217,91 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     fun startTimer(label: String = "Timer") = viewModelScope.launch {
         val total = draftDuration
         if (total.isZero) return@launch
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
         val t = ClockTimer(
             id = store.nextId(),
-            label = label,
+            label = label.trim().ifBlank { "Timer" },
             total = total,
             state = TimerState.RUNNING,
-            deadlineElapsedMillis = SystemClock.elapsedRealtime() + total.toMillis(),
+            deadlineElapsedMillis = nowElapsed + total.toMillis(),
+            deadlineWallMillis = nowWall + total.toMillis(),
         )
         timerDigits = ""
-        store.putTimer(t)
-        TimerScheduler.sync(ctx, t)
+        val next = store.timersNow() + t
+        store.putTimers(next)
+        TimerScheduler.syncAll(ctx, next)
+        ClockSurfaces.onTimersChanged(ctx)
     }
 
-    fun pauseOrResumeTimer() = viewModelScope.launch {
-        val t = store.timerNow() ?: return@launch
-        val now = SystemClock.elapsedRealtime()
-        val next = when (t.state) {
-            TimerState.RUNNING -> t.copy(state = TimerState.PAUSED, pausedRemaining = t.remaining(now))
-            else -> t.copy(state = TimerState.RUNNING, deadlineElapsedMillis = now + t.pausedRemaining.toMillis())
+    fun pauseOrResumeTimer(id: Long) = viewModelScope.launch {
+        val current = store.timersNow()
+        val target = current.firstOrNull { it.id == id } ?: return@launch
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val updated = when (target.state) {
+            TimerState.RUNNING -> {
+                TimerScheduler.cancel(ctx, target.id)
+                target.copy(
+                    state = TimerState.PAUSED,
+                    pausedRemaining = target.remaining(nowElapsed),
+                    deadlineWallMillis = 0L,
+                )
+            }
+            else -> {
+                val leftMs = target.pausedRemaining.toMillis()
+                target.copy(
+                    state = TimerState.RUNNING,
+                    deadlineElapsedMillis = nowElapsed + leftMs,
+                    deadlineWallMillis = nowWall + leftMs,
+                )
+            }
         }
-        store.putTimer(next)
-        TimerScheduler.sync(ctx, next)
+        val next = current.map { if (it.id == id) updated else it }
+        store.putTimers(next)
+        TimerScheduler.syncAll(ctx, next)
+        ClockSurfaces.onTimersChanged(ctx)
     }
 
     /** +10 s, the one adjustment a running timer needs. Extends the deadline, not a counter. */
-    fun addTenSeconds() = viewModelScope.launch {
-        val t = store.timerNow() ?: return@launch
-        val next = when (t.state) {
-            TimerState.RUNNING -> t.copy(
-                total = t.total.plusSeconds(10),
-                deadlineElapsedMillis = t.deadlineElapsedMillis + 10_000,
+    fun addTenSeconds(id: Long) = viewModelScope.launch {
+        val current = store.timersNow()
+        val target = current.firstOrNull { it.id == id } ?: return@launch
+        val updated = when (target.state) {
+            TimerState.RUNNING -> target.copy(
+                total = target.total.plusSeconds(10),
+                deadlineElapsedMillis = target.deadlineElapsedMillis + 10_000,
+                deadlineWallMillis = if (target.deadlineWallMillis > 0L) target.deadlineWallMillis + 10_000 else 0L,
             )
-            else -> t.copy(total = t.total.plusSeconds(10), pausedRemaining = t.pausedRemaining.plusSeconds(10))
+            else -> target.copy(
+                total = target.total.plusSeconds(10),
+                pausedRemaining = target.pausedRemaining.plusSeconds(10),
+            )
         }
-        store.putTimer(next)
-        TimerScheduler.sync(ctx, next)
+        val next = current.map { if (it.id == id) updated else it }
+        store.putTimers(next)
+        TimerScheduler.syncAll(ctx, next)
+        ClockSurfaces.onTimersChanged(ctx)
     }
 
-    fun cancelTimer() = viewModelScope.launch {
-        AlarmService.stop(ctx)
-        store.putTimer(null)
-        TimerScheduler.sync(ctx, null)
+    fun renameTimer(id: Long, label: String) = viewModelScope.launch {
+        val clean = label.trim().ifBlank { "Timer" }
+        val next = store.timersNow().map { if (it.id == id) it.copy(label = clean) else it }
+        store.putTimers(next)
+        TimerScheduler.syncAll(ctx, next)
+        ClockSurfaces.onTimersChanged(ctx)
+    }
+
+    fun cancelTimer(id: Long) = viewModelScope.launch {
+        val active = AlarmService.session.value
+        if (active is AlarmService.RingingSession.Timer && active.id == id) {
+            AlarmService.stop(ctx)
+        }
+        TimerScheduler.cancel(ctx, id)
+        val next = store.timersNow().filterNot { it.id == id }
+        store.putTimers(next)
+        TimerScheduler.syncAll(ctx, next)
+        ClockSurfaces.onTimersChanged(ctx)
     }
 
     /* ── Stopwatch ──────────────────────────────────────────────────────────────────────────── */

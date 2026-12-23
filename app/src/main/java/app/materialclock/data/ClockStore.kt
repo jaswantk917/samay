@@ -53,7 +53,12 @@ class ClockStore(private val context: Context) {
     val cities: Flow<List<WorldCity>> = context.prefs.data.map { p ->
         p[KEY_CITIES]?.let(::parseCities) ?: SEED_CITIES
     }
-    val timer: Flow<ClockTimer?> = context.prefs.data.map { p -> p[KEY_TIMER]?.let(::parseTimer) }
+    val timers: Flow<List<ClockTimer>> = context.prefs.data.map { p ->
+        p[KEY_TIMERS]?.let(::parseTimers)
+            ?: p[KEY_TIMER]?.let(::parseTimer)?.let(::listOf)
+            ?: emptyList()
+    }
+    val timer: Flow<ClockTimer?> = timers.map { it.firstOrNull() }
     val stopwatch: Flow<Stopwatch> = context.prefs.data.map { p ->
         p[KEY_STOPWATCH]?.let(::parseStopwatch) ?: Stopwatch()
     }
@@ -61,18 +66,28 @@ class ClockStore(private val context: Context) {
     /** A one-shot read, for the receivers and services that have no scope to collect in. */
     suspend fun settingsNow(): ClockSettings = settings.first()
     suspend fun alarmsNow(): List<Alarm> = alarms.first()
-    suspend fun timerNow(): ClockTimer? = timer.first()
+    suspend fun timersNow(): List<ClockTimer> = timers.first()
+    suspend fun timerNow(): ClockTimer? = timersNow().firstOrNull()
 
     suspend fun putAlarms(list: List<Alarm>) {
-        context.prefs.edit { it[KEY_ALARMS] = encodeAlarms(list) }
+        val json = encodeAlarms(list)
+        context.prefs.edit { it[KEY_ALARMS] = json }
+        mirrorAlarmsToDeviceProtected(context, json)
     }
 
     suspend fun putCities(list: List<WorldCity>) {
         context.prefs.edit { it[KEY_CITIES] = encodeCities(list) }
     }
 
+    suspend fun putTimers(list: List<ClockTimer>) {
+        context.prefs.edit { p ->
+            p.remove(KEY_TIMER)
+            if (list.isEmpty()) p.remove(KEY_TIMERS) else p[KEY_TIMERS] = encodeTimers(list)
+        }
+    }
+
     suspend fun putTimer(t: ClockTimer?) {
-        context.prefs.edit { p -> if (t == null) p.remove(KEY_TIMER) else p[KEY_TIMER] = encodeTimer(t) }
+        putTimers(if (t == null) emptyList() else listOf(t))
     }
 
     suspend fun putStopwatch(s: Stopwatch) {
@@ -87,6 +102,37 @@ class ClockStore(private val context: Context) {
             p[KEY_NEXT_ID] = out + 1
         }
         return out
+    }
+
+    /* ── Direct Boot safe access ────────────────────────────────────────────────────────── */
+
+    /**
+     * Reads alarms safely whether the device is unlocked (normal credential-encrypted DataStore) or
+     * locked after an overnight reboot (device-protected mirror). Keeps `LOCKED_BOOT_COMPLETED`
+     * from crashing and guarantees morning alarms still ring before first unlock.
+     */
+    suspend fun alarmsSafe(): List<Alarm> = if (isUserUnlocked(context)) {
+        val list = alarmsNow()
+        mirrorAlarmsToDeviceProtected(context, encodeAlarms(list))
+        list
+    } else {
+        readBootMirrorAlarms(context)
+    }
+
+    suspend fun putAlarmsSafe(list: List<Alarm>) {
+        val json = encodeAlarms(list)
+        mirrorAlarmsToDeviceProtected(context, json)
+        if (isUserUnlocked(context)) {
+            context.prefs.edit { it[KEY_ALARMS] = json }
+        }
+    }
+
+    suspend fun settingsSafe(): ClockSettings = if (isUserUnlocked(context)) {
+        val s = settingsNow()
+        mirrorSettingsToDeviceProtected(context, s)
+        s
+    } else {
+        readBootMirrorSettings(context)
     }
 
     /* ── Widgets ────────────────────────────────────────────────────────────────────────── */
@@ -144,30 +190,82 @@ class ClockStore(private val context: Context) {
     }
 
     suspend fun update(block: (ClockSettings) -> ClockSettings) {
-        context.prefs.edit { p -> p.writeSettings(block(p.toSettings())) }
+        var updated = ClockSettings()
+        context.prefs.edit { p ->
+            updated = block(p.toSettings())
+            p.writeSettings(updated)
+        }
+        mirrorSettingsToDeviceProtected(context, updated)
     }
 
-    private companion object {
-        const val WIDGET_PREFIX = "widget:"
-        fun widgetKey(id: Int) = stringPreferencesKey("$WIDGET_PREFIX$id")
+    companion object {
+        private const val WIDGET_PREFIX = "widget:"
+        private fun widgetKey(id: Int) = stringPreferencesKey("$WIDGET_PREFIX$id")
 
-        val KEY_ALARMS = stringPreferencesKey("alarms")
-        val KEY_CITIES = stringPreferencesKey("cities")
-        val KEY_TIMER = stringPreferencesKey("timer")
-        val KEY_STOPWATCH = stringPreferencesKey("stopwatch")
-        val KEY_NEXT_ID = longPreferencesKey("nextId")
+        private const val BOOT_MIRROR_PREFS = "clock_boot_mirror"
+        private const val MIRROR_ALARMS = "alarms"
+        private const val MIRROR_SILENCE = "silenceAfter"
+        private const val MIRROR_SNOOZE = "snooze"
+        private const val MIRROR_GRADUAL = "gradualVolume"
+        private const val MIRROR_TIMER_SOUND = "timerSound"
+        private const val MIRROR_TIMER_VIBRATE = "timerVibrate"
 
-        val KEY_SILENCE = intPreferencesKey("silenceAfter")
-        val KEY_SNOOZE = intPreferencesKey("snooze")
-        val KEY_WEEK_START = stringPreferencesKey("weekStart")
-        val KEY_SECONDS = booleanPreferencesKey("showSeconds")
-        val KEY_HOUR_FORMAT = stringPreferencesKey("hourFormat")
-        val KEY_TIMER_SOUND = stringPreferencesKey("timerSound")
-        val KEY_TIMER_VIBRATE = booleanPreferencesKey("timerVibrate")
-        val KEY_DYNAMIC = booleanPreferencesKey("dynamicColor")
-        val KEY_PALETTE = stringPreferencesKey("palette")
-        val KEY_DARK = stringPreferencesKey("darkMode")
-        val KEY_AMOLED = booleanPreferencesKey("amoled")
+        private val KEY_ALARMS = stringPreferencesKey("alarms")
+        private val KEY_CITIES = stringPreferencesKey("cities")
+        private val KEY_TIMER = stringPreferencesKey("timer")
+        private val KEY_TIMERS = stringPreferencesKey("timers")
+        private val KEY_STOPWATCH = stringPreferencesKey("stopwatch")
+        private val KEY_NEXT_ID = longPreferencesKey("nextId")
+
+        fun isUserUnlocked(context: Context): Boolean =
+            context.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked != false
+
+        private fun mirrorAlarmsToDeviceProtected(context: Context, json: String) {
+            runCatching {
+                context.createDeviceProtectedStorageContext()
+                    .getSharedPreferences(BOOT_MIRROR_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(MIRROR_ALARMS, json)
+                    .apply()
+            }
+        }
+
+        private fun mirrorSettingsToDeviceProtected(context: Context, s: ClockSettings) {
+            runCatching {
+                context.createDeviceProtectedStorageContext()
+                    .getSharedPreferences(BOOT_MIRROR_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt(MIRROR_SILENCE, s.alarms.silenceAfterMinutes)
+                    .putInt(MIRROR_SNOOZE, s.alarms.snoozeMinutes)
+                    .putInt(MIRROR_GRADUAL, s.alarms.gradualVolumeSeconds)
+                    .putString(MIRROR_TIMER_SOUND, s.timers.soundUri)
+                    .putBoolean(MIRROR_TIMER_VIBRATE, s.timers.vibrate)
+                    .apply()
+            }
+        }
+
+        private fun readBootMirrorAlarms(context: Context): List<Alarm> = runCatching {
+            val json = context.createDeviceProtectedStorageContext()
+                .getSharedPreferences(BOOT_MIRROR_PREFS, Context.MODE_PRIVATE)
+                .getString(MIRROR_ALARMS, null)
+            json?.let(::parseAlarms) ?: emptyList()
+        }.getOrDefault(emptyList())
+
+        private fun readBootMirrorSettings(context: Context): ClockSettings = runCatching {
+            val sp = context.createDeviceProtectedStorageContext()
+                .getSharedPreferences(BOOT_MIRROR_PREFS, Context.MODE_PRIVATE)
+            ClockSettings(
+                alarms = AlarmSettings(
+                    silenceAfterMinutes = sp.getInt(MIRROR_SILENCE, 10),
+                    snoozeMinutes = sp.getInt(MIRROR_SNOOZE, 10),
+                    gradualVolumeSeconds = sp.getInt(MIRROR_GRADUAL, 15),
+                ),
+                timers = TimerSettings(
+                    soundUri = sp.getString(MIRROR_TIMER_SOUND, null),
+                    vibrate = sp.getBoolean(MIRROR_TIMER_VIBRATE, true),
+                ),
+            )
+        }.getOrDefault(ClockSettings())
 
         val SEED_ALARMS = listOf(
             Alarm(1, LocalTime.of(6, 40), "Gym", setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)),
@@ -189,6 +287,7 @@ private fun Preferences.toSettings() = ClockSettings(
     alarms = AlarmSettings(
         silenceAfterMinutes = this[intPreferencesKey("silenceAfter")] ?: 10,
         snoozeMinutes = this[intPreferencesKey("snooze")] ?: 10,
+        gradualVolumeSeconds = this[intPreferencesKey("gradualVolume")] ?: 15,
         weekStart = enumOr(this[stringPreferencesKey("weekStart")], WeekStart.SYSTEM),
     ),
     world = WorldClockSettings(
@@ -212,6 +311,7 @@ private fun Preferences.toSettings() = ClockSettings(
 private fun androidx.datastore.preferences.core.MutablePreferences.writeSettings(s: ClockSettings) {
     this[intPreferencesKey("silenceAfter")] = s.alarms.silenceAfterMinutes
     this[intPreferencesKey("snooze")] = s.alarms.snoozeMinutes
+    this[intPreferencesKey("gradualVolume")] = s.alarms.gradualVolumeSeconds
     this[stringPreferencesKey("weekStart")] = s.alarms.weekStart.name
     this[booleanPreferencesKey("showSeconds")] = s.world.showSeconds
     this[stringPreferencesKey("hourFormat")] = s.world.hourFormat.name
@@ -346,26 +446,37 @@ private fun parseCities(s: String): List<WorldCity> = runCatching {
     }
 }.getOrDefault(emptyList())
 
-private fun encodeTimer(t: ClockTimer) = JSONObject()
+private fun encodeTimerObject(t: ClockTimer) = JSONObject()
     .put("id", t.id)
     .put("label", t.label)
     .put("total", t.total.toMillis())
     .put("state", t.state.name)
     .put("deadline", t.deadlineElapsedMillis)
     .put("paused", t.pausedRemaining.toMillis())
-    .toString()
+    .put("deadlineWall", t.deadlineWallMillis)
+
+private fun encodeTimers(list: List<ClockTimer>) = JSONArray().apply {
+    list.forEach { put(encodeTimerObject(it)) }
+}.toString()
+
+private fun parseTimerObject(o: JSONObject): ClockTimer = ClockTimer(
+    id = o.getLong("id"),
+    label = o.optString("label", "Timer"),
+    total = Duration.ofMillis(o.getLong("total")),
+    state = enumOr(o.getString("state"), TimerState.IDLE),
+    deadlineElapsedMillis = o.getLong("deadline"),
+    pausedRemaining = Duration.ofMillis(o.getLong("paused")),
+    deadlineWallMillis = o.optLong("deadlineWall", 0L),
+)
 
 private fun parseTimer(s: String): ClockTimer? = runCatching {
-    val o = JSONObject(s)
-    ClockTimer(
-        id = o.getLong("id"),
-        label = o.getString("label"),
-        total = Duration.ofMillis(o.getLong("total")),
-        state = enumOr(o.getString("state"), TimerState.IDLE),
-        deadlineElapsedMillis = o.getLong("deadline"),
-        pausedRemaining = Duration.ofMillis(o.getLong("paused")),
-    )
+    parseTimerObject(JSONObject(s))
 }.getOrNull()
+
+private fun parseTimers(s: String): List<ClockTimer> = runCatching {
+    val arr = JSONArray(s)
+    (0 until arr.length()).mapNotNull { i -> runCatching { parseTimerObject(arr.getJSONObject(i)) }.getOrNull() }
+}.getOrDefault(emptyList())
 
 private fun encodeStopwatch(s: Stopwatch) = JSONObject()
     .put("running", s.running)

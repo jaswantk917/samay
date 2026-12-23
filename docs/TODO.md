@@ -19,9 +19,10 @@ Every ask from the owner, so none get dropped. `[x]` = built and checked on the 
 ## In progress
 - [~] Alarm grid: pairs split 2/3 + 1/3 when one tile carries more; a lone alarm is a wide card (clock left, switch top-right, days bottom-right); one-time says Today/Tomorrow, every day says so (lone card checked on the Pixel; pairs not yet)
 - [~] Skip next alarm: editor toggle, hold menu, and an "Alarm at …" notification 10 min before with Skip; it clears itself when the alarm rings (exact schedule checked on the Pixel)
-- [ ] More Expressive motion: morphs, bounces and filled states where they explain something
+- [~] More Expressive motion: Winder momentum inertia + end-stop haptics, PillDial shortest-arc spring hand, breathing halo + slide-to-dismiss on ringing screen, living stopwatch colon pulse + fastest-lap cookie badge, dock color/press transitions, World Clock ±12h time-travel dial scrubber
+- [~] More widgets: Next Alarm widget (with one-tap Skip) and Timer widget (zero-wakeup Chronometer + quick-start 1m/5m/10m pills)
+- [~] More than one timer at once (upstream issue #5), with hero focus, inline rename, independent scheduling, and multi-timer Live Update notification
+- [~] Android OS integration: full AlarmClock voice/app intents (SET_ALARM, SET_TIMER, SHOW_*, DISMISS_*, SNOOZE_*), Quick Settings tile, dynamic launcher shortcuts, Direct Boot alarm mirror, AudioFocus + gradual volume crescendo, volume-key snooze, predictive back
 
 ## Promised, not started
-- [ ] More widgets: next alarm, running timer
-- [ ] More than one timer at once (upstream issue #5)
 - [ ] Own visual design, moving away from the copied Google concept

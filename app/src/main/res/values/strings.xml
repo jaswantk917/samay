@@ -2,4 +2,15 @@
 <resources>
     <string name="app_name">Samay</string>
     <string name="widget_description">An analog clock you can shape</string>
+    <string name="widget_next_alarm_label">Next alarm</string>
+    <string name="widget_next_alarm_description">Your next alarm at a glance, with Skip</string>
+    <string name="widget_timer_label">Timer</string>
+    <string name="widget_timer_description">Live countdown and quick-start presets</string>
+    <string name="tile_label">Samay</string>
+    <string name="shortcut_new_alarm">New alarm</string>
+    <string name="shortcut_new_alarm_long">Add a new alarm</string>
+    <string name="shortcut_timer">Timers</string>
+    <string name="shortcut_timer_long">Open timers</string>
+    <string name="shortcut_stopwatch">Stopwatch</string>
+    <string name="shortcut_stopwatch_long">Open stopwatch</string>
 </resources>

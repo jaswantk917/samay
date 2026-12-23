@@ -16,10 +16,11 @@ data class ClockSettings(
 )
 
 data class AlarmSettings(
-    /** How long a ringing alarm keeps ringing before it gives up. */
     /** Minutes a ringing alarm keeps going before it gives up. **0 means never.** */
     val silenceAfterMinutes: Int = 10,
     val snoozeMinutes: Int = 10,
+    /** Seconds over which alarm volume gently ramps from quiet to full. **0 means immediate.** */
+    val gradualVolumeSeconds: Int = 15,
     val weekStart: WeekStart = WeekStart.SYSTEM,
 )
 

@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/card_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/widget_card_bg"
+        android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+
+    <!-- Active (running or paused) timer state -->
+    <LinearLayout
+        android:id="@+id/active_group"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/timer_icon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_stat_timer"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/timer_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:fontFamily="@font/google_sans_flex"
+                android:textSize="13sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <Chronometer
+            android:id="@+id/timer_chrono"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="@font/google_sans_flex"
+            android:includeFontPadding="false"
+            android:textSize="36sp"
+            android:textStyle="bold"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/timer_paused_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="@font/google_sans_flex"
+            android:includeFontPadding="false"
+            android:textSize="36sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/btn_primary"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/btn_primary_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/widget_pill_bg"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/btn_primary_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:textSize="13sp"
+                    android:maxLines="1" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/btn_secondary"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp">
+
+                <ImageView
+                    android:id="@+id/btn_secondary_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/widget_pill_bg"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/btn_secondary_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:textSize="13sp"
+                    android:maxLines="1" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Idle quick-start state -->
+    <LinearLayout
+        android:id="@+id/idle_group"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:gravity="center_vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/idle_icon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_stat_timer"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/idle_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="Quick timer"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/quick_1m"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/quick_1m_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/widget_pill_bg"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/quick_1m_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="1m"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:textSize="15sp" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/quick_5m"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp">
+
+                <ImageView
+                    android:id="@+id/quick_5m_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/widget_pill_bg"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/quick_5m_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="5m"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:textSize="15sp" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/quick_10m"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp">
+
+                <ImageView
+                    android:id="@+id/quick_10m_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/widget_pill_bg"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/quick_10m_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="10m"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:textSize="15sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -102,6 +102,12 @@ fun humanUntil(from: ZonedDateTime, to: ZonedDateTime): String {
     }
 }
 
+/** The soonest-ringing armed alarm and its fire time, or null when none are armed. */
+fun List<Alarm>.nextAlarm(now: ZonedDateTime): Pair<Alarm, ZonedDateTime>? =
+    asSequence()
+        .mapNotNull { alarm -> alarm.nextFire(now)?.let { alarm to it } }
+        .minByOrNull { it.second }
+
 /** A city on the world clock. [zone] is a real IANA id, so DST is the platform's problem. */
 data class WorldCity(
     val zone: ZoneId,
@@ -150,9 +156,10 @@ enum class TimerState { IDLE, RUNNING, PAUSED, FINISHED }
 /**
  * A countdown.
  *
- * Stored as a *deadline* rather than a remaining count, so it stays correct while the process is
- * dead and needs no tick to make progress. [remaining] is derived. Paused timers keep their
- * remaining time and have no deadline.
+ * Stored as an elapsed-time *deadline* rather than a remaining count, so it stays immune to clock
+ * changes and DST while the process is dead and needs no tick to make progress. [deadlineWallMillis]
+ * rides alongside it purely to rebase running timers across a phone reboot, when `elapsedRealtime`
+ * resets to zero. Paused timers keep their remaining time and have no live deadline.
  */
 data class ClockTimer(
     val id: Long,
@@ -161,6 +168,7 @@ data class ClockTimer(
     val state: TimerState = TimerState.IDLE,
     val deadlineElapsedMillis: Long = 0L,
     val pausedRemaining: Duration = total,
+    val deadlineWallMillis: Long = 0L,
 ) {
     fun remaining(nowElapsedMillis: Long): Duration = when (state) {
         TimerState.RUNNING ->
@@ -172,6 +180,18 @@ data class ClockTimer(
     fun fractionLeft(nowElapsedMillis: Long): Float {
         val t = total.toMillis().coerceAtLeast(1L)
         return (remaining(nowElapsedMillis).toMillis().toFloat() / t).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Reconstructs [deadlineElapsedMillis] after a device reboot, when `elapsedRealtime` restarted
+     * from zero. Returns null if the timer already expired while the phone was off.
+     */
+    fun rebaseAfterBoot(nowElapsedMillis: Long, nowWallMillis: Long): ClockTimer? {
+        if (state != TimerState.RUNNING) return this
+        if (deadlineWallMillis <= 0L) return if (deadlineElapsedMillis > nowElapsedMillis) this else null
+        val leftMs = deadlineWallMillis - nowWallMillis
+        if (leftMs <= 0L) return null
+        return copy(deadlineElapsedMillis = nowElapsedMillis + leftMs)
     }
 }
 

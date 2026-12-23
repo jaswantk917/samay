@@ -160,6 +160,7 @@ private const val DAY_TRACKING_DP = 2.2f
 fun AlarmsScreen(
     alarms: List<Alarm>,
     weekStart: WeekStart,
+    nowMinuteMillis: Long = System.currentTimeMillis(),
     onToggle: (Long) -> Unit,
     onEdit: (Alarm) -> Unit,
     onDelete: (Alarm) -> Unit,
@@ -187,7 +188,10 @@ fun AlarmsScreen(
         }
         return
     }
-    val rows = remember(alarms) { pairUp(alarms, ZonedDateTime.now()) }
+    val now = remember(nowMinuteMillis) {
+        java.time.Instant.ofEpochMilli(nowMinuteMillis).atZone(java.time.ZoneId.systemDefault())
+    }
+    val rows = remember(alarms, now) { pairUp(alarms, now) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
@@ -198,6 +202,7 @@ fun AlarmsScreen(
                 AlarmTile(
                     alarm,
                     order,
+                    now = now,
                     onToggle = { onToggle(alarm.id) },
                     onEdit = { onEdit(alarm) },
                     onDelete = { onDelete(alarm) },
@@ -382,6 +387,7 @@ private const val REFERENCE_CAP_DP = 120f
 private fun AlarmTile(
     alarm: Alarm,
     order: List<DayOfWeek>,
+    now: ZonedDateTime,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -390,7 +396,6 @@ private fun AlarmTile(
     modifier: Modifier = Modifier,
 ) {
     val armed = alarm.enabled
-    val now = ZonedDateTime.now()
     val skipping = alarm.skipping(now)
     val note = alarm.note(now)
     val haptics = rememberHaptics()
@@ -405,6 +410,11 @@ private fun AlarmTile(
         if (armed) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "tileInk",
+    )
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        if (armed) 28.dp else 24.dp,
+        MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "tileCorner",
     )
     // arming pops the tile up for a beat; disarming lets it settle back a touch
     val pop = remember { Animatable(1f) }
@@ -432,25 +442,11 @@ private fun AlarmTile(
     val meridiemFit = rememberMeridiemFit(meridiem, minutesText, hourCap, weight)
     val timeToDays = hourCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp
 
-    // **The height follows the content**, rather than the content being fitted into a fixed 184x250.
-    //
-    // That aspect came off the render, and it was right for the render's numerals, which had a cap
-    // 0.62 of the tile. Ours is smaller: tabular figures are wider than the proportional ones the
-    // render used, and the side inset went from 5 dp to 18, so solving for the width leaves a cap
-    // of about 133 where 155 was assumed. A tile still 250 dp tall then has ~34 dp of surplus
-    // height, and there is nowhere good to put it. Centring pools it at both ends (35 dp top and
-    // bottom against 18 at the sides), while pinning the ends pools it in the middle (a 47 dp hole
-    // between the time and the day row). Deriving the height instead means there is no surplus to
-    // place: the inset is the same 18 dp on all four sides and the gap is back to the ~7 dp the
-    // render specifies.
-    //
-    // Falls out at about 184x216, and the cap lands at 0.64 of the height. That is near enough
-    // the render's 0.62 that the tile still reads as the same design.
     val tileHeight = if (wide) inset * 2 + hourCap else inset * 2 + hourCap + timeToDays + SWITCH_ROW_VISIBLE_DP.dp
 
     Surface(
         color = container,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(corner),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = tileHeight)

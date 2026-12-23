@@ -23,6 +23,24 @@ import app.materialclock.ui.theme.toAmoledBlack
  */
 object WidgetColours {
 
+    /** Resolves the app's active Material 3 ColorScheme (palette/wallpaper + AMOLED) without Compose. */
+    fun resolveAppScheme(context: Context, appSettings: ClockSettings): ColorScheme {
+        val dark = when (appSettings.theme.darkMode) {
+            DarkMode.SYSTEM -> systemDark(context)
+            DarkMode.LIGHT -> false
+            DarkMode.DARK -> true
+        }
+        val t = appSettings.theme
+        val base = if (t.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            dynamic(context, dark)
+        } else if (dark) {
+            t.palette.dark
+        } else {
+            t.palette.light
+        }
+        return if (dark && t.amoledBlack) base.toAmoledBlack() else base
+    }
+
     fun resolve(context: Context, config: WidgetConfig, appSettings: ClockSettings): FaceRenderer.Colours {
         val dark = when {
             config.colour == ColourSource.FOLLOW_APP -> when (appSettings.theme.darkMode) {

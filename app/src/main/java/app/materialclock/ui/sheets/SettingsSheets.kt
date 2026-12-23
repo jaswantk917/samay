@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
@@ -120,6 +121,13 @@ private fun AlarmSection(
         selected = settings.alarms.silenceAfterMinutes,
         label = { if (it == 0) "Never" else "$it min" },
         onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(silenceAfterMinutes = v)) } },
+    )
+    SettingRow(Icons.Rounded.GraphicEq, "Gradual volume", "Starts softly and rises over time")
+    ChoiceGroup(
+        options = listOf(0, 15, 30, 60),
+        selected = settings.alarms.gradualVolumeSeconds,
+        label = { if (it == 0) "Off" else "$it s" },
+        onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(gradualVolumeSeconds = v)) } },
     )
     FullScreenIntentRow()
     SettingRow(Icons.Rounded.CalendarMonth, "Week starts on", "For the days on each alarm")

@@ -16,12 +16,12 @@ import kotlinx.coroutines.launch
 import java.time.Duration
 
 /**
- * The buttons on the notifications, and nothing else.
+ * The buttons on notifications and widgets, and nothing else.
  *
  * Every one of these does exactly what the equivalent button in the app does, by writing the same
  * store, which is the reason the app needs no code to hear about it. `ClockStore` exposes flows,
- * the view model collects them, so pausing a timer from the shade updates the running screen
- * behind it with no broadcast, no binder and no event bus.
+ * the view model collects them, so pausing a timer from the shade or a home-screen widget updates
+ * the running screen behind it with no broadcast, no binder and no event bus.
  */
 class ClockActionReceiver : BroadcastReceiver() {
 
@@ -36,18 +36,24 @@ class ClockActionReceiver : BroadcastReceiver() {
                     ACTION_SNOOZE -> snooze(app, store, id)
                     ACTION_SKIP -> {
                         val now = java.time.ZonedDateTime.now()
-                        val updated = store.alarmsNow().map { if (it.id == id) it.withSkip(true, now) else it }
-                        store.putAlarms(updated)
+                        val updated = store.alarmsSafe().map { if (it.id == id) it.withSkip(true, now) else it }
+                        store.putAlarmsSafe(updated)
                         updated.firstOrNull { it.id == id }?.let { AlarmScheduler.schedule(app, it) }
                         Notifications.hideUpcoming(app, id)
+                        ClockSurfaces.onAlarmsChanged(app)
                     }
                     ACTION_DISMISS -> AlarmService.stop(app)
-                    ACTION_TIMER_TOGGLE -> timerToggle(app, store)
-                    ACTION_TIMER_ADD -> timerAdd(app, store)
-                    ACTION_TIMER_CANCEL -> {
-                        AlarmService.stop(app)
-                        store.putTimer(null)
-                        TimerScheduler.sync(app, null)
+                    ACTION_TIMER_TOGGLE -> timerToggle(app, store, id)
+                    ACTION_TIMER_ADD -> timerAdd(app, store, id)
+                    ACTION_TIMER_CANCEL -> timerCancel(app, store, id)
+                    ACTION_TIMER_RESTART_PLUS_ONE -> timerRestartPlusOne(
+                        app,
+                        store,
+                        intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL).orEmpty(),
+                    )
+                    ACTION_TIMER_QUICK_START -> {
+                        val seconds = intent.getIntExtra(EXTRA_SECONDS, 0)
+                        if (seconds > 0) timerQuickStart(app, store, seconds)
                     }
                     ACTION_SW_TOGGLE -> stopwatchToggle(app, store)
                     ACTION_SW_LAP -> stopwatchLap(app, store)
@@ -64,39 +70,118 @@ class ClockActionReceiver : BroadcastReceiver() {
 
     private suspend fun snooze(context: Context, store: ClockStore, id: Long) {
         AlarmService.stop(context)
-        val minutes = store.settingsNow().alarms.snoozeMinutes
+        val minutes = store.settingsSafe().alarms.snoozeMinutes
         val due = System.currentTimeMillis() + minutes * 60_000L
-        val updated = store.alarmsNow().map {
+        val updated = store.alarmsSafe().map {
             // Re-arming matters for a one-shot: firing disabled it, and a snooze has to bring it
             // back or the second ring never happens.
             if (it.id == id) it.copy(snoozedUntilMillis = due, enabled = true) else it
         }
-        store.putAlarms(updated)
+        store.putAlarmsSafe(updated)
         updated.firstOrNull { it.id == id }?.let { AlarmScheduler.schedule(context, it) }
+        ClockSurfaces.onAlarmsChanged(context)
     }
 
-    private suspend fun timerToggle(context: Context, store: ClockStore) {
-        val t = store.timerNow() ?: return
-        val now = SystemClock.elapsedRealtime()
-        val next = when (t.state) {
-            TimerState.RUNNING -> t.copy(state = TimerState.PAUSED, pausedRemaining = t.remaining(now))
-            else -> t.copy(state = TimerState.RUNNING, deadlineElapsedMillis = now + t.pausedRemaining.toMillis())
+    private suspend fun timerToggle(context: Context, store: ClockStore, id: Long) {
+        if (!ClockStore.isUserUnlocked(context)) return
+        val list = store.timersNow()
+        val target = list.firstOrNull { it.id == id } ?: list.firstOrNull() ?: return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val updatedTimer = when (target.state) {
+            TimerState.RUNNING -> {
+                TimerScheduler.cancel(context, target.id)
+                target.copy(
+                    state = TimerState.PAUSED,
+                    pausedRemaining = target.remaining(nowElapsed),
+                    deadlineWallMillis = 0L,
+                )
+            }
+            else -> {
+                val leftMs = target.pausedRemaining.toMillis()
+                target.copy(
+                    state = TimerState.RUNNING,
+                    deadlineElapsedMillis = nowElapsed + leftMs,
+                    deadlineWallMillis = nowWall + leftMs,
+                )
+            }
         }
-        store.putTimer(next)
-        TimerScheduler.sync(context, next)
+        val next = list.map { if (it.id == target.id) updatedTimer else it }
+        store.putTimers(next)
+        TimerScheduler.syncAll(context, next)
+        ClockSurfaces.onTimersChanged(context)
     }
 
-    private suspend fun timerAdd(context: Context, store: ClockStore) {
-        val t = store.timerNow() ?: return
-        val next: ClockTimer = when (t.state) {
-            TimerState.RUNNING -> t.copy(
-                total = t.total.plusMinutes(1),
-                deadlineElapsedMillis = t.deadlineElapsedMillis + 60_000L,
+    private suspend fun timerAdd(context: Context, store: ClockStore, id: Long) {
+        if (!ClockStore.isUserUnlocked(context)) return
+        val list = store.timersNow()
+        val target = list.firstOrNull { it.id == id } ?: list.firstOrNull() ?: return
+        val updatedTimer: ClockTimer = when (target.state) {
+            TimerState.RUNNING -> target.copy(
+                total = target.total.plusMinutes(1),
+                deadlineElapsedMillis = target.deadlineElapsedMillis + 60_000L,
+                deadlineWallMillis = if (target.deadlineWallMillis > 0L) target.deadlineWallMillis + 60_000L else 0L,
             )
-            else -> t.copy(total = t.total.plusMinutes(1), pausedRemaining = t.pausedRemaining.plusMinutes(1))
+            else -> target.copy(
+                total = target.total.plusMinutes(1),
+                pausedRemaining = target.pausedRemaining.plusMinutes(1),
+            )
         }
-        store.putTimer(next)
-        TimerScheduler.sync(context, next)
+        val next = list.map { if (it.id == target.id) updatedTimer else it }
+        store.putTimers(next)
+        TimerScheduler.syncAll(context, next)
+        ClockSurfaces.onTimersChanged(context)
+    }
+
+    private suspend fun timerCancel(context: Context, store: ClockStore, id: Long) {
+        AlarmService.stop(context)
+        if (!ClockStore.isUserUnlocked(context)) return
+        val list = store.timersNow()
+        val target = list.firstOrNull { it.id == id } ?: list.firstOrNull() ?: return
+        TimerScheduler.cancel(context, target.id)
+        val next = list.filterNot { it.id == target.id }
+        store.putTimers(next)
+        TimerScheduler.syncAll(context, next)
+        ClockSurfaces.onTimersChanged(context)
+    }
+
+    private suspend fun timerRestartPlusOne(context: Context, store: ClockStore, label: String) {
+        AlarmService.stop(context)
+        if (!ClockStore.isUserUnlocked(context)) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val total = Duration.ofMinutes(1)
+        val t = ClockTimer(
+            id = store.nextId(),
+            label = label.ifBlank { "Timer" },
+            total = total,
+            state = TimerState.RUNNING,
+            deadlineElapsedMillis = nowElapsed + total.toMillis(),
+            deadlineWallMillis = nowWall + total.toMillis(),
+        )
+        val next = store.timersNow() + t
+        store.putTimers(next)
+        TimerScheduler.syncAll(context, next)
+        ClockSurfaces.onTimersChanged(context)
+    }
+
+    private suspend fun timerQuickStart(context: Context, store: ClockStore, seconds: Int) {
+        if (!ClockStore.isUserUnlocked(context)) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val total = Duration.ofSeconds(seconds.toLong())
+        val t = ClockTimer(
+            id = store.nextId(),
+            label = "Timer",
+            total = total,
+            state = TimerState.RUNNING,
+            deadlineElapsedMillis = nowElapsed + total.toMillis(),
+            deadlineWallMillis = nowWall + total.toMillis(),
+        )
+        val next = store.timersNow() + t
+        store.putTimers(next)
+        TimerScheduler.syncAll(context, next)
+        ClockSurfaces.onTimersChanged(context)
     }
 
     private suspend fun stopwatchToggle(context: Context, store: ClockStore) {
@@ -128,6 +213,9 @@ class ClockActionReceiver : BroadcastReceiver() {
         const val ACTION_TIMER_TOGGLE = "app.materialclock.TIMER_TOGGLE"
         const val ACTION_TIMER_ADD = "app.materialclock.TIMER_ADD"
         const val ACTION_TIMER_CANCEL = "app.materialclock.TIMER_CANCEL"
+        const val ACTION_TIMER_RESTART_PLUS_ONE = "app.materialclock.TIMER_RESTART_PLUS_ONE"
+        const val ACTION_TIMER_QUICK_START = "app.materialclock.TIMER_QUICK_START"
+        const val EXTRA_SECONDS = "seconds"
         const val ACTION_SW_TOGGLE = "app.materialclock.SW_TOGGLE"
         const val ACTION_SW_LAP = "app.materialclock.SW_LAP"
         const val ACTION_SW_RESET = "app.materialclock.SW_RESET"
