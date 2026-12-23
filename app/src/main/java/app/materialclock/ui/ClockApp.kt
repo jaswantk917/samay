@@ -252,6 +252,7 @@ fun ClockApp(
                                         vm.toggleAlarm(id)
                                     },
                                     onEdit = { haptics.play(Haptic.Tap); editing = it },
+                                    onCreateAt = { time -> editing = vm.blankAlarm(time) },
                                     onSkip = vm::skipNext,
                                     onDelete = { alarm ->
                                         haptics.play(Haptic.Delete)

@@ -163,6 +163,7 @@ fun AlarmsScreen(
     nowMinuteMillis: Long = System.currentTimeMillis(),
     onToggle: (Long) -> Unit,
     onEdit: (Alarm) -> Unit,
+    onCreateAt: (java.time.LocalTime) -> Unit = {},
     onDelete: (Alarm) -> Unit,
     onSkip: (Long, Boolean) -> Unit,
     contentPadding: PaddingValues,
@@ -171,25 +172,36 @@ fun AlarmsScreen(
     // The setting reaches all the way into the tile, not only into the editor. An app that starts
     // the week on Monday in the picker and on Sunday in the grid is worse than one with no setting.
     val order = remember(weekStart) { weekStart.order(systemFirstDay()) }
+    val now = remember(nowMinuteMillis) {
+        java.time.Instant.ofEpochMilli(nowMinuteMillis).atZone(java.time.ZoneId.systemDefault())
+    }
     if (alarms.isEmpty()) {
         Column(
             modifier.fillMaxSize().padding(contentPadding),
-            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                Modifier.size(96.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
+            AlarmHorizon(
+                alarms = alarms,
+                now = now,
+                onEditAlarm = onEdit,
+                onCreateAt = onCreateAt,
+            )
+            Column(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Outlined.Alarm, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
+                Box(
+                    Modifier.size(88.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Alarm, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(36.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("No alarms", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(16.dp))
-            Text("No alarms", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
-    }
-    val now = remember(nowMinuteMillis) {
-        java.time.Instant.ofEpochMilli(nowMinuteMillis).atZone(java.time.ZoneId.systemDefault())
     }
     val rows = remember(alarms, now) { pairUp(alarms, now) }
     LazyColumn(
@@ -197,6 +209,15 @@ fun AlarmsScreen(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(GRID_GAP),
     ) {
+        item(key = "horizon") {
+            AlarmHorizon(
+                alarms = alarms,
+                now = now,
+                onEditAlarm = onEdit,
+                onCreateAt = onCreateAt,
+                modifier = Modifier.animateItem(),
+            )
+        }
         items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
             TileRow(row, Modifier.animateItem()) { alarm, wide ->
                 AlarmTile(
@@ -456,6 +477,7 @@ private fun AlarmTile(
             .combinedClickable(
                 interactionSource = press,
                 indication = LocalIndication.current,
+                hapticFeedbackEnabled = false,
                 onLongClick = { haptics.play(Haptic.Hold); menu = true },
                 onLongClickLabel = "Delete",
                 onClick = onEdit,

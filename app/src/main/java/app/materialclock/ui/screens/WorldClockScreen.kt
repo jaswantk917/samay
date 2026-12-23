@@ -343,6 +343,7 @@ private fun CityRow(
                 .combinedClickable(
                     interactionSource = press,
                     indication = null,
+                    hapticFeedbackEnabled = false,
                     onLongClick = { haptics.play(Haptic.Hold); menu = true },
                     onLongClickLabel = "Remove",
                     onClick = {},

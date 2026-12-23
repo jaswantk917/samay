@@ -2,6 +2,7 @@ package app.materialclock.ui.util
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibrationEffect.Composition
@@ -16,34 +17,53 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 
 /**
- * Every haptic moment in Samay. Each has a short composition of vibration primitives for phones
- * with a good actuator, and a [View] haptic constant to fall back on everywhere else.
+ * Every haptic moment in Samay.
+ *
+ * ## Why only short transient impulses
+ *
+ * Ramped primitives (`QUICK_RISE`, `QUICK_FALL`, `SLOW_RISE`, `THUD`) drive an LRA motor across
+ * 60–150 ms of shifting frequency, which reads as a loose buzz or rattle rather than a crisp
+ * mechanical click. Every haptic here is therefore built strictly from single damped transient
+ * primitives (`PRIMITIVE_TICK` and `PRIMITIVE_CLICK`) at restrained amplitudes, with a minimum
+ * spacing gate on rapid continuous ticks so the actuator finishes damping between steps.
  */
 enum class Haptic {
-    /** a light tap on a secondary control */
+    /** a light crisp tap on a secondary control or major detent */
     Tap,
-    /** a switch turned on */
+    /** a switch turned on: one clean mechanical snap */
     ToggleOn,
-    /** a switch turned off */
+    /** a switch turned off: a quieter crisp release */
     ToggleOff,
-    /** a swipe crosses the line where letting go acts */
+    /** a swipe or scrubber crosses a meaningful detent */
     Threshold,
     /** a long press opens a menu */
     Hold,
     /** something set going: a timer started, an alarm saved */
     Confirm,
-    /** a big finish, e.g. an alarm dismissed or a timer done */
+    /** a decisive finish: an alarm dismissed */
     Success,
-    /** gone: a low thud */
+    /** removed or reset: a tight falling double-tick */
     Delete,
-    /** a step while scrolling or paging */
+    /** a fine step while winding, scrubbing, or paging */
     Segment,
 }
 
 class Haptics(private val view: View) {
     private val vibrator: Vibrator? = view.context.vibrator()
+    private var lastTickElapsedMs: Long = 0L
 
     fun play(haptic: Haptic) {
+        val now = SystemClock.elapsedRealtime()
+        val minGap = when (haptic) {
+            Haptic.Segment -> MIN_SEGMENT_GAP_MS
+            Haptic.Tap -> MIN_TAP_GAP_MS
+            else -> 0L
+        }
+        if (minGap > 0L && now - lastTickElapsedMs < minGap) {
+            return
+        }
+        lastTickElapsedMs = now
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && playComposition(haptic)) {
             return
         }
@@ -57,8 +77,9 @@ class Haptics(private val view: View) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !touchFeedbackEnabled()) {
             return true
         }
-        val steps = compositionSteps(haptic) ?: return false
-        if (!vibrator.areAllPrimitivesSupported(*steps.map { it.primitive }.toIntArray())) {
+        val steps = compositionSteps(haptic)
+        val primitives = steps.map { it.primitive }.distinct().toIntArray()
+        if (!vibrator.areAllPrimitivesSupported(*primitives)) {
             return false
         }
         val effect = steps
@@ -69,12 +90,14 @@ class Haptics(private val view: View) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
         } else {
+            @Suppress("DEPRECATION")
             vibrator.vibrate(effect)
         }
         return true
     }
 
     private fun touchFeedbackEnabled(): Boolean =
+        @Suppress("DEPRECATION")
         Settings.System.getInt(
             view.context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1
         ) != 0
@@ -82,53 +105,74 @@ class Haptics(private val view: View) {
     private data class Step(val primitive: Int, val scale: Float, val delayMs: Int = 0)
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun compositionSteps(haptic: Haptic): List<Step>? = when (haptic) {
-        Haptic.Tap -> listOf(Step(Composition.PRIMITIVE_TICK, 0.5f))
-        Haptic.ToggleOn -> listOf(
-            Step(Composition.PRIMITIVE_QUICK_RISE, 0.35f),
-            Step(Composition.PRIMITIVE_CLICK, 0.6f, 20),
+    private fun compositionSteps(haptic: Haptic): List<Step> = when (haptic) {
+        Haptic.Segment -> listOf(
+            Step(Composition.PRIMITIVE_TICK, 0.22f),
         )
-        Haptic.ToggleOff -> listOf(Step(Composition.PRIMITIVE_QUICK_FALL, 0.4f))
-        Haptic.Threshold -> listOf(Step(Composition.PRIMITIVE_CLICK, 0.7f))
+        Haptic.Tap -> listOf(
+            Step(Composition.PRIMITIVE_TICK, 0.40f),
+        )
+        Haptic.ToggleOn -> listOf(
+            Step(Composition.PRIMITIVE_CLICK, 0.56f),
+        )
+        Haptic.ToggleOff -> listOf(
+            Step(Composition.PRIMITIVE_TICK, 0.30f),
+        )
+        Haptic.Threshold -> listOf(
+            Step(Composition.PRIMITIVE_CLICK, 0.74f),
+        )
         Haptic.Hold -> listOf(
-            Step(Composition.PRIMITIVE_QUICK_RISE, 0.5f),
-            Step(Composition.PRIMITIVE_TICK, 0.8f, 25),
+            Step(Composition.PRIMITIVE_CLICK, 0.48f),
         )
         Haptic.Confirm -> listOf(
-            Step(Composition.PRIMITIVE_QUICK_RISE, 0.5f),
-            Step(Composition.PRIMITIVE_CLICK, 0.8f, 30),
+            Step(Composition.PRIMITIVE_TICK, 0.36f),
+            Step(Composition.PRIMITIVE_CLICK, 0.64f, 36),
         )
         Haptic.Success -> listOf(
-            Step(Composition.PRIMITIVE_SLOW_RISE, 0.5f),
-            Step(Composition.PRIMITIVE_CLICK, 1f, 40),
-            Step(Composition.PRIMITIVE_TICK, 0.6f, 90),
+            Step(Composition.PRIMITIVE_CLICK, 0.52f),
+            Step(Composition.PRIMITIVE_CLICK, 0.82f, 52),
         )
-        Haptic.Delete -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            listOf(Step(Composition.PRIMITIVE_THUD, 0.7f))
-        } else {
-            null
-        }
-        Haptic.Segment -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            listOf(Step(Composition.PRIMITIVE_LOW_TICK, 0.6f))
-        } else {
-            null
-        }
+        Haptic.Delete -> listOf(
+            Step(Composition.PRIMITIVE_TICK, 0.42f),
+            Step(Composition.PRIMITIVE_TICK, 0.22f, 28),
+        )
     }
 
     private fun fallbackConstant(haptic: Haptic): Int = when (haptic) {
         Haptic.Tap -> HapticFeedbackConstants.CLOCK_TICK
-        Haptic.ToggleOn -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-            HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.CONTEXT_CLICK
-        Haptic.ToggleOff -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-            HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
-        Haptic.Threshold -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-            HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK
-        Haptic.Hold -> HapticFeedbackConstants.LONG_PRESS
-        Haptic.Confirm, Haptic.Success -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-            HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
-        Haptic.Delete -> HapticFeedbackConstants.LONG_PRESS
-        Haptic.Segment -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK
+        Haptic.ToggleOn -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.TOGGLE_ON
+        } else {
+            HapticFeedbackConstants.CONTEXT_CLICK
+        }
+        Haptic.ToggleOff -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.TOGGLE_OFF
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        Haptic.Threshold -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+        } else {
+            HapticFeedbackConstants.CONTEXT_CLICK
+        }
+        Haptic.Hold -> HapticFeedbackConstants.CONTEXT_CLICK
+        Haptic.Confirm, Haptic.Success -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.CONTEXT_CLICK
+        }
+        Haptic.Delete -> HapticFeedbackConstants.CLOCK_TICK
+        Haptic.Segment -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+    }
+
+    private companion object {
+        /** Gives the LRA actuator time to brake cleanly between rapid ticks during flings/drags. */
+        const val MIN_SEGMENT_GAP_MS = 28L
+        const val MIN_TAP_GAP_MS = 18L
     }
 }
 

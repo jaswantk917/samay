@@ -8,50 +8,60 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +79,14 @@ import app.materialclock.ui.util.SheetColumn
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.stateMorph
 import app.materialclock.widget.WidgetEntryPoints
-import androidx.compose.material.icons.rounded.Palette as PaletteIcon
 
-/** The one settings sheet. Every tab's settings button opens this same sheet. */
+/**
+ * The shared suite Settings sheet.
+ *
+ * Follows the suite's visual-first M3 Expressive rules in `DESIGN.md`: segmented `24 dp / 4 dp`
+ * card groups, a visual Look hero card (theme selector + morphing swatches), zero explanatory
+ * prose under self-evident rows, and inline-expanding value pills with at most one open at a time.
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
@@ -79,25 +94,124 @@ fun SettingsSheet(
     onChange: ((ClockSettings) -> ClockSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    fun toggle(key: String) {
+        expandedKey = if (expandedKey == key) null else key
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         SheetColumn(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 24.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp),
         ) {
             Text(
                 "Settings",
                 style = MaterialTheme.typography.headlineMediumEmphasized,
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
-            Spacer(Modifier.height(16.dp))
-            AlarmSection(settings, onChange)
+
+            LookSection(settings, onChange)
+            AlarmSection(settings, expandedKey, ::toggle, onChange)
             TimerSection(settings, onChange)
-            WorldSection(settings, onChange)
-            AppearanceSection(settings, onChange)
-            WidgetRow()
-            AboutRows()
+            MoreSection(settings, expandedKey, ::toggle, onChange)
+            SuiteFooter()
+        }
+    }
+}
+
+@Composable
+private fun LookSection(
+    settings: ClockSettings,
+    onChange: ((ClockSettings) -> ClockSettings) -> Unit,
+) {
+    val showPureBlack = settings.theme.darkMode != DarkMode.LIGHT
+    val effectiveDark = when (settings.theme.darkMode) {
+        DarkMode.SYSTEM -> isSystemInDarkTheme()
+        DarkMode.LIGHT -> false
+        DarkMode.DARK -> true
+    }
+
+    SettingsSectionLabel("Look")
+    SettingsGroup {
+        // Hero visual card: 3-way theme mode strip + morphing colour swatches, zero explanatory prose.
+        SettingsCard(position = CardPosition.TOP) {
+            ThemeModeStrip(
+                selected = settings.theme.darkMode,
+                onSelect = { mode -> onChange { it.copy(theme = it.theme.copy(darkMode = mode)) } },
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+            )
+            PaletteRow(
+                dark = effectiveDark,
+                dynamic = settings.theme.dynamicColor,
+                selected = settings.theme.palette,
+                onDynamic = { onChange { it.copy(theme = it.theme.copy(dynamicColor = true)) } },
+                onSelect = { v -> onChange { it.copy(theme = it.theme.copy(palette = v, dynamicColor = false)) } },
+            )
+        }
+
+        if (showPureBlack) {
+            SettingsSwitchRow(
+                icon = Icons.Rounded.DarkMode,
+                title = "Pure black",
+                checked = settings.theme.amoledBlack,
+                position = CardPosition.MIDDLE,
+                onChange = { v -> onChange { it.copy(theme = it.theme.copy(amoledBlack = v)) } },
+            )
+        }
+
+        SettingsSwitchRow(
+            icon = Icons.Rounded.BlurOn,
+            title = "Edge blur",
+            checked = settings.theme.blur,
+            position = CardPosition.BOTTOM,
+            onChange = { v -> onChange { it.copy(theme = it.theme.copy(blur = v)) } },
+        )
+    }
+}
+
+@Composable
+private fun ThemeModeStrip(
+    selected: DarkMode,
+    onSelect: (DarkMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val entries = listOf(
+        Triple(DarkMode.SYSTEM, "Auto", Icons.Rounded.BrightnessAuto),
+        Triple(DarkMode.LIGHT, "Light", Icons.Rounded.LightMode),
+        Triple(DarkMode.DARK, "Dark", Icons.Rounded.DarkMode),
+    )
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        entries.forEachIndexed { i, (mode, label, icon) ->
+            ToggleButton(
+                checked = selected == mode,
+                onCheckedChange = {
+                    if (selected != mode) {
+                        haptics.play(Haptic.Segment)
+                        onSelect(mode)
+                    }
+                },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLargeEmphasized)
+            }
         }
     }
 }
@@ -105,65 +219,97 @@ fun SettingsSheet(
 @Composable
 private fun AlarmSection(
     settings: ClockSettings,
+    expandedKey: String?,
+    onToggleExpand: (String) -> Unit,
     onChange: ((ClockSettings) -> ClockSettings) -> Unit,
 ) {
-    SettingRow(Icons.Rounded.Snooze, "Snooze", "How long a snoozed alarm waits")
-    ChoiceGroup(
-        options = listOf(5, 10, 15, 20, 30),
-        selected = settings.alarms.snoozeMinutes,
-        label = { "$it min" },
-        onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(snoozeMinutes = v)) } },
-    )
-    SettingRow(Icons.Rounded.AlarmOff, "Stop ringing after", "An alarm nobody answers goes quiet")
-    ChoiceGroup(
-        // 0 rings until it's dismissed, so it goes last: the answer for someone the default fails
-        options = listOf(5, 10, 15, 30, 0),
-        selected = settings.alarms.silenceAfterMinutes,
-        label = { if (it == 0) "Never" else "$it min" },
-        onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(silenceAfterMinutes = v)) } },
-    )
-    SettingRow(Icons.Rounded.GraphicEq, "Gradual volume", "Starts softly and rises over time")
-    ChoiceGroup(
-        options = listOf(0, 15, 30, 60),
-        selected = settings.alarms.gradualVolumeSeconds,
-        label = { if (it == 0) "Off" else "$it s" },
-        onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(gradualVolumeSeconds = v)) } },
-    )
-    FullScreenIntentRow()
-    SettingRow(Icons.Rounded.CalendarMonth, "Week starts on", "For the days on each alarm")
-    ChoiceGroup(
-        options = WeekStart.entries,
-        selected = settings.alarms.weekStart,
-        label = { if (it == WeekStart.SYSTEM) "Phone" else it.label.take(3) },
-        onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(weekStart = v)) } },
-    )
-}
-
-/** Shown only while the permission is missing; once it's granted there is nothing to say. */
-@Composable
-private fun FullScreenIntentRow() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
     val context = LocalContext.current
-    val haptics = rememberHaptics()
-    val nm = context.getSystemService(android.app.NotificationManager::class.java)
-    // re-read on every recomposition: the user grants this in Settings and comes back
-    if (nm?.canUseFullScreenIntent() != false) return
-    val open = {
-        haptics.play(Haptic.Tap)
-        runCatching {
-            context.startActivity(
-                Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
-                    .setData(Uri.parse("package:${context.packageName}"))
+    val needsFullScreen = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == false
+
+    SettingsSectionLabel("Alarms")
+    SettingsGroup {
+        if (needsFullScreen) {
+            SettingsActionRow(
+                icon = Icons.Rounded.Fullscreen,
+                title = "Full-screen alarms",
+                subtitle = "Allow over lock screen",
+                trailingText = "Allow",
+                position = CardPosition.TOP,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                badgeColor = MaterialTheme.colorScheme.tertiary,
+                badgeIconColor = MaterialTheme.colorScheme.onTertiary,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+                                .setData(Uri.parse("package:${context.packageName}"))
+                        )
+                    }
+                },
             )
         }
-        Unit
+
+        SettingsChoiceRow(
+            icon = Icons.Rounded.Snooze,
+            title = "Snooze",
+            selected = settings.alarms.snoozeMinutes,
+            options = listOf(5, 10, 15, 20, 30),
+            valueLabel = { "$it min" },
+            expanded = expandedKey == "snooze",
+            position = if (needsFullScreen) CardPosition.MIDDLE else CardPosition.TOP,
+            onToggleExpand = { onToggleExpand("snooze") },
+            onSelect = { v ->
+                onChange { it.copy(alarms = it.alarms.copy(snoozeMinutes = v)) }
+                onToggleExpand("snooze")
+            },
+        )
+
+        SettingsChoiceRow(
+            icon = Icons.Rounded.AlarmOff,
+            title = "Silence after",
+            selected = settings.alarms.silenceAfterMinutes,
+            options = listOf(5, 10, 15, 30, 0),
+            valueLabel = { if (it == 0) "Never" else "$it min" },
+            expanded = expandedKey == "silence",
+            position = CardPosition.MIDDLE,
+            onToggleExpand = { onToggleExpand("silence") },
+            onSelect = { v ->
+                onChange { it.copy(alarms = it.alarms.copy(silenceAfterMinutes = v)) }
+                onToggleExpand("silence")
+            },
+        )
+
+        SettingsChoiceRow(
+            icon = Icons.Rounded.GraphicEq,
+            title = "Gradual volume",
+            selected = settings.alarms.gradualVolumeSeconds,
+            options = listOf(0, 15, 30, 60),
+            valueLabel = { if (it == 0) "Off" else "$it s" },
+            expanded = expandedKey == "gradual",
+            position = CardPosition.MIDDLE,
+            onToggleExpand = { onToggleExpand("gradual") },
+            onSelect = { v ->
+                onChange { it.copy(alarms = it.alarms.copy(gradualVolumeSeconds = v)) }
+                onToggleExpand("gradual")
+            },
+        )
+
+        SettingsChoiceRow(
+            icon = Icons.Rounded.CalendarMonth,
+            title = "Week starts",
+            selected = settings.alarms.weekStart,
+            options = WeekStart.entries,
+            valueLabel = { if (it == WeekStart.SYSTEM) "Phone" else it.label.take(3) },
+            expanded = expandedKey == "weekStart",
+            position = CardPosition.BOTTOM,
+            onToggleExpand = { onToggleExpand("weekStart") },
+            onSelect = { v ->
+                onChange { it.copy(alarms = it.alarms.copy(weekStart = v)) }
+                onToggleExpand("weekStart")
+            },
+        )
     }
-    SettingRow(
-        Icons.Rounded.Fullscreen,
-        "Full-screen alarms",
-        "Not allowed, so a ringing alarm shows as a banner",
-        onClick = open,
-    ) { TextButton(onClick = open) { Text("Allow") } }
 }
 
 @Composable
@@ -172,7 +318,6 @@ private fun TimerSection(
     onChange: ((ClockSettings) -> ClockSettings) -> Unit,
 ) {
     val context = LocalContext.current
-    val haptics = rememberHaptics()
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -186,139 +331,134 @@ private fun TimerSection(
             onChange { it.copy(timers = it.timers.copy(soundUri = picked?.toString() ?: SILENT)) }
         }
     }
-    val pick = {
-        haptics.play(Haptic.Tap)
-        picker.launch(
-            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Timer sound")
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+
+    val soundName = remember(settings.timers.soundUri) {
+        when (val u = settings.timers.soundUri) {
+            null -> "Default"
+            SILENT -> "Silent"
+            else -> runCatching {
+                RingtoneManager.getRingtone(context, Uri.parse(u))?.getTitle(context)
+            }.getOrNull() ?: "Default"
+        }
+    }
+
+    SettingsSectionLabel("Timers")
+    SettingsGroup {
+        SettingsActionRow(
+            icon = Icons.Rounded.MusicNote,
+            title = "Sound",
+            trailingText = soundName,
+            position = CardPosition.TOP,
+            onClick = {
+                picker.launch(
+                    Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Timer sound")
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                )
+            },
+        )
+
+        SettingsSwitchRow(
+            icon = Icons.Rounded.Vibration,
+            title = "Vibrate",
+            checked = settings.timers.vibrate,
+            position = CardPosition.BOTTOM,
+            onChange = { v -> onChange { it.copy(timers = it.timers.copy(vibrate = v)) } },
         )
     }
-    val soundName = when (val u = settings.timers.soundUri) {
-        null -> "Default alarm sound"
-        SILENT -> "Silent"
-        else -> runCatching {
-            RingtoneManager.getRingtone(context, Uri.parse(u))?.getTitle(context)
-        }.getOrNull() ?: "Default alarm sound"
-    }
-    SettingRow(Icons.Rounded.MusicNote, "Timer sound", soundName, onClick = pick) {
-        TextButton(onClick = pick) { Text("Change") }
-    }
-    SettingSwitch(
-        Icons.Rounded.Vibration,
-        "Vibrate for timers",
-        "Buzzes along with the sound when a timer ends",
-        settings.timers.vibrate,
-    ) { v -> onChange { it.copy(timers = it.timers.copy(vibrate = v)) } }
 }
 
 @Composable
-private fun WorldSection(
+private fun MoreSection(
     settings: ClockSettings,
+    expandedKey: String?,
+    onToggleExpand: (String) -> Unit,
     onChange: ((ClockSettings) -> ClockSettings) -> Unit,
 ) {
-    SettingSwitch(
-        Icons.Rounded.Public,
-        "World Clock",
-        "A tab for the time in other cities",
-        settings.world.enabled,
-    ) { v -> onChange { it.copy(world = it.world.copy(enabled = v)) } }
-    AnimatedVisibility(
-        settings.world.enabled,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-    ) {
-        Column {
-            SettingSwitch(
-                Icons.Rounded.AvTimer,
-                "Seconds",
-                "Show seconds on city times",
-                settings.world.showSeconds,
-            ) { v -> onChange { it.copy(world = it.world.copy(showSeconds = v)) } }
-            SettingRow(Icons.Rounded.Schedule, "Time format", null)
-            ChoiceGroup(
-                options = HourFormat.entries,
+    val context = LocalContext.current
+    val canPinWidget = remember(context) { WidgetEntryPoints.canPin(context) }
+    val worldOn = settings.world.enabled
+
+    // Count visible rows so corners stay crisp regardless of whether World Clock or Pin is shown.
+    val total = 1 + (if (worldOn) 2 else 0) + (if (canPinWidget) 1 else 0) + 1
+    var cursor = 0
+
+    SettingsSectionLabel("More")
+    SettingsGroup {
+        SettingsSwitchRow(
+            icon = Icons.Rounded.Public,
+            title = "World Clock",
+            checked = worldOn,
+            position = cardPosition(cursor++, total),
+            onChange = { v -> onChange { it.copy(world = it.world.copy(enabled = v)) } },
+        )
+
+        if (worldOn) {
+            SettingsSwitchRow(
+                icon = Icons.Rounded.AvTimer,
+                title = "Seconds",
+                checked = settings.world.showSeconds,
+                position = cardPosition(cursor++, total),
+                onChange = { v -> onChange { it.copy(world = it.world.copy(showSeconds = v)) } },
+            )
+
+            SettingsChoiceRow(
+                icon = Icons.Rounded.Schedule,
+                title = "Time format",
                 selected = settings.world.hourFormat,
-                label = { if (it == HourFormat.SYSTEM) "Phone" else it.label },
-                onSelect = { v -> onChange { it.copy(world = it.world.copy(hourFormat = v)) } },
+                options = HourFormat.entries,
+                valueLabel = {
+                    when (it) {
+                        HourFormat.SYSTEM -> "Phone"
+                        HourFormat.H12 -> "12-hour"
+                        HourFormat.H24 -> "24-hour"
+                    }
+                },
+                expanded = expandedKey == "hourFormat",
+                position = cardPosition(cursor++, total),
+                onToggleExpand = { onToggleExpand("hourFormat") },
+                onSelect = { v ->
+                    onChange { it.copy(world = it.world.copy(hourFormat = v)) }
+                    onToggleExpand("hourFormat")
+                },
             )
         }
-    }
-}
 
-@Composable
-private fun AppearanceSection(
-    settings: ClockSettings,
-    onChange: ((ClockSettings) -> ClockSettings) -> Unit,
-) {
-    SettingRow(Icons.Rounded.Contrast, "Theme", null)
-    ChoiceGroup(
-        options = DarkMode.entries,
-        selected = settings.theme.darkMode,
-        label = { if (it == DarkMode.SYSTEM) "Phone" else it.label },
-        onSelect = { v -> onChange { it.copy(theme = it.theme.copy(darkMode = v)) } },
-    )
-    SettingSwitch(
-        Icons.Rounded.DarkMode,
-        "Pure black",
-        "True black in dark mode, for OLED screens",
-        settings.theme.amoledBlack,
-    ) { v -> onChange { it.copy(theme = it.theme.copy(amoledBlack = v)) } }
-    SettingSwitch(
-        Icons.Rounded.BlurOn,
-        "Blur under the bars",
-        "Lists melt into the top and bottom edges. Heavy on some phones",
-        settings.theme.blur,
-    ) { v -> onChange { it.copy(theme = it.theme.copy(blur = v)) } }
-    SettingRow(Icons.Rounded.PaletteIcon, "Colours", "Samay's own, your wallpaper's, or one of these")
-    PaletteRow(
-        dynamic = settings.theme.dynamicColor,
-        selected = settings.theme.palette,
-        onDynamic = { onChange { it.copy(theme = it.theme.copy(dynamicColor = true)) } },
-        onSelect = { v -> onChange { it.copy(theme = it.theme.copy(palette = v, dynamicColor = false)) } },
-    )
-}
-
-@Composable
-private fun WidgetRow() {
-    val context = LocalContext.current
-    val haptics = rememberHaptics()
-    if (WidgetEntryPoints.canPin(context)) {
-        val add = { haptics.play(Haptic.Tap); WidgetEntryPoints.requestPin(context); Unit }
-        SettingRow(Icons.Rounded.Widgets, "Clock widget", "Hold it on the home screen to change its look", onClick = add) {
-            TextButton(onClick = add) { Text("Add") }
+        if (canPinWidget) {
+            SettingsActionRow(
+                icon = Icons.Rounded.Widgets,
+                title = "Clock widget",
+                trailingText = "Add",
+                position = cardPosition(cursor++, total),
+                onClick = { WidgetEntryPoints.requestPin(context) },
+            )
         }
-    } else {
-        SettingRow(Icons.Rounded.Widgets, "Clock widget", "Add one from your home screen's widget picker")
+
+        LicencesRow(position = cardPosition(cursor, total))
     }
 }
 
 @Composable
 private fun PaletteRow(
+    dark: Boolean,
     dynamic: Boolean,
     selected: Palette,
     onDynamic: () -> Unit,
     onSelect: (Palette) -> Unit,
 ) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val context = LocalContext.current
     val wallpaper = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) {
-            androidx.compose.material3.dynamicDarkColorScheme(context)
-        } else {
-            androidx.compose.material3.dynamicLightColorScheme(context)
-        }
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
         null
     }
 
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Samay's own palette first, then the wallpaper's, then the rest
         item(key = Palette.CONCEPT.name) {
             Swatch(
                 name = Palette.CONCEPT.displayName,
@@ -347,7 +487,7 @@ private fun PaletteRow(
 @Composable
 private fun Swatch(
     name: String,
-    scheme: androidx.compose.material3.ColorScheme,
+    scheme: ColorScheme,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -356,7 +496,7 @@ private fun Swatch(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
-                .size(56.dp)
+                .size(50.dp)
                 .clip(shape)
                 .background(
                     Brush.linearGradient(
@@ -365,7 +505,10 @@ private fun Swatch(
                         1f to scheme.secondary,
                     )
                 )
-                .clickable(role = Role.RadioButton) { if (!selected) haptics.play(Haptic.Segment); onClick() },
+                .clickable(role = Role.RadioButton) {
+                    if (!selected) haptics.play(Haptic.Segment)
+                    onClick()
+                },
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.animation.AnimatedVisibility(selected, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
@@ -373,11 +516,16 @@ private fun Swatch(
                     Icons.Rounded.Check,
                     contentDescription = null,
                     tint = scheme.onPrimary,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

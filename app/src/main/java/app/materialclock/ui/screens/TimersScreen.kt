@@ -247,7 +247,7 @@ private fun SetTimer(
             }
             Spacer(Modifier.height(4.dp))
         }
-        DraftReadout(hh, mm, ss)
+        DraftReadout(hh, mm, ss, totalSeconds = total)
         Spacer(Modifier.height((if (canCancel) 12.dp else 22.dp) - READOUT_OVERSHOOT))
         Keypad(onDigit = onDigit, onBackspace = onBackspace, onClear = onClear)
         Spacer(Modifier.height(10.dp))
@@ -281,49 +281,81 @@ private fun SetTimer(
 
 private val READOUT_OVERSHOOT = 14.dp
 
+/**
+ * Mechanical-odometer timer draft (`00:25:00`): every one of the six digit slots animates
+ * independently, so unchanged digits and both colons stay rock-solid still. Digits roll upward
+ * when the duration grows and downward when it shrinks, while lead-in zeros fade their colour
+ * smoothly without bouncing.
+ */
 @Composable
-private fun DraftReadout(hh: String, mm: String, ss: String) {
-    AnimatedContent(
-        "$hh:$mm:$ss",
-        transitionSpec = {
-            (slideInVertically(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } + fadeIn())
-                .togetherWith(slideOutVertically { -it / 3 } + fadeOut())
-                .using(SizeTransform(clip = false))
-        },
-        label = "draft",
-    ) { text ->
-        Box(Modifier.padding(vertical = READOUT_OVERSHOOT)) { DraftDigits(text, hh, mm, ss) }
-    }
-}
+private fun DraftReadout(hh: String, mm: String, ss: String, totalSeconds: Long) {
+    val six = "$hh$mm$ss"
+    val firstReal = six.indexOfFirst { it in '1'..'9' }.let { if (it < 0) six.lastIndex else it }
+    val prevTotal = remember { mutableStateOf(totalSeconds) }
+    val increasing = totalSeconds >= prevTotal.value
+    LaunchedEffect(totalSeconds) { prevTotal.value = totalSeconds }
 
-@Composable
-private fun DraftDigits(text: String, hh: String, mm: String, ss: String) {
-    val firstReal = text.indexOfFirst { it in '1'..'9' }.let { if (it < 0) text.length - 1 else it }
     val cap = 56.dp
+    val litColor = MaterialTheme.colorScheme.onSurface
+    val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+
     Row(
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clearAndSetSemantics {
             contentDescription = "$hh hours, $mm minutes, $ss seconds"
         },
     ) {
-        if (firstReal > 0) {
-            Numerals(
-                text = text.take(firstReal),
-                capHeight = cap,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f),
-                width = ClockFace.TIMER_WIDTH,
-                weight = ClockFace.TIMER_WEIGHT,
-                slashedZero = true,
+        six.forEachIndexed { idx, ch ->
+            if (idx == 2 || idx == 4) {
+                val sepColor by animateColorAsState(
+                    if (idx > firstReal) litColor else dimColor,
+                    MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "sepColor$idx",
+                )
+                Box(Modifier.padding(vertical = READOUT_OVERSHOOT)) {
+                    Numerals(
+                        text = ":",
+                        capHeight = cap,
+                        color = sepColor,
+                        width = ClockFace.TIMER_WIDTH,
+                        weight = ClockFace.TIMER_WEIGHT,
+                        slashedZero = true,
+                    )
+                }
+            }
+            val digitColor by animateColorAsState(
+                if (idx >= firstReal) litColor else dimColor,
+                MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "digitColor$idx",
             )
+            AnimatedContent(
+                targetState = ch,
+                transitionSpec = {
+                    val dir = if (increasing) 1 else -1
+                    (slideInVertically(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)) { dir * it / 2 } + fadeIn(
+                        androidx.compose.animation.core.tween(90),
+                    ))
+                        .togetherWith(
+                            slideOutVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) { -dir * it / 2 } + fadeOut(
+                                androidx.compose.animation.core.tween(70),
+                            ),
+                        )
+                        .using(SizeTransform(clip = false))
+                },
+                label = "digitSlot$idx",
+            ) { digit ->
+                Box(Modifier.padding(vertical = READOUT_OVERSHOOT)) {
+                    Numerals(
+                        text = digit.toString(),
+                        capHeight = cap,
+                        color = digitColor,
+                        width = ClockFace.TIMER_WIDTH,
+                        weight = ClockFace.TIMER_WEIGHT,
+                        slashedZero = true,
+                    )
+                }
+            }
         }
-        Numerals(
-            text = text.drop(firstReal),
-            capHeight = cap,
-            color = MaterialTheme.colorScheme.onSurface,
-            width = ClockFace.TIMER_WIDTH,
-            weight = ClockFace.TIMER_WEIGHT,
-            slashedZero = true,
-        )
     }
 }
 

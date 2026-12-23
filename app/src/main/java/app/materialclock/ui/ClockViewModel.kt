@@ -334,10 +334,12 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         Notifications.hideStopwatch(ctx)
     }
 
-    /** Seeds a brand-new alarm for the editor: the next round hour, on no particular days. */
-    fun blankAlarm(): Alarm = Alarm(
+    /** Seeds a brand-new alarm for the editor: the given [time], or the next round hour. */
+    fun blankAlarm(
+        time: LocalTime = LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0),
+    ): Alarm = Alarm(
         id = 0L,
-        time = LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0),
+        time = time.withSecond(0).withNano(0),
         label = "",
         days = emptySet<DayOfWeek>(),
     )

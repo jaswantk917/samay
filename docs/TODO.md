@@ -17,6 +17,10 @@ Every ask from the owner, so none get dropped. `[x]` = built and checked on the 
 - [~] Timer and stopwatch are Live Updates with a status-bar chip (MetricStyle on Android 17)
 
 ## In progress
+- [~] Alarm Horizon: interactive 24h day-night solar curve above the alarm grid showing sleep runway, active/skipped pins, and scrub-to-create alarm
+- [~] Tight zero-rattle haptics: transient TICK/CLICK impulses only, actuator brake cooldown, no double long-press buzzes
+- [~] Per-digit timer rolling: each digit rolls independently with direction awareness; unchanged digits and colons stay completely still
+- [~] Suite Settings redesign (codified in DESIGN.md for Samay, Tring, Tring++): segmented 24 dp / 4 dp cards, visual Look hero card, zero explanatory prose, inline-expanding value pills
 - [~] Alarm grid: pairs split 2/3 + 1/3 when one tile carries more; a lone alarm is a wide card (clock left, switch top-right, days bottom-right); one-time says Today/Tomorrow, every day says so (lone card checked on the Pixel; pairs not yet)
 - [~] Skip next alarm: editor toggle, hold menu, and an "Alarm at …" notification 10 min before with Skip; it clears itself when the alarm rings (exact schedule checked on the Pixel)
 - [~] More Expressive motion: Winder momentum inertia + end-stop haptics, PillDial shortest-arc spring hand, breathing halo + slide-to-dismiss on ringing screen, living stopwatch colon pulse + fastest-lap cookie badge, dock color/press transitions, World Clock ±12h time-travel dial scrubber

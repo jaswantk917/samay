@@ -92,4 +92,35 @@ class SamayFeaturesTest {
         assertEquals(setOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.FRIDAY), parsed)
         assertEquals(emptySet(), AlarmClockIntentHandler.parseCalendarDays(null))
     }
+
+    @Test
+    fun horizonPinsCollectsArmedAndSkippedWithin24Hours() {
+        val disabled = Alarm(id = 1, time = LocalTime.of(23, 0), enabled = false)
+        val morning = Alarm(id = 2, time = LocalTime.of(7, 15), days = Alarm.WEEKDAYS)
+        val skipped = Alarm(id = 3, time = LocalTime.of(6, 30), days = Alarm.WEEKDAYS).withSkip(true, now)
+        val pins = app.materialclock.ui.screens.collectHorizonPins(listOf(disabled, morning, skipped), now)
+
+        // Skipped 6:30 AM shows as a hollow pin, 7:15 AM shows as active, disabled is omitted.
+        assertEquals(2, pins.size)
+        assertEquals(3L, pins[0].alarm.id)
+        assertEquals(true, pins[0].skipped)
+        assertEquals(2L, pins[1].alarm.id)
+        assertEquals(false, pins[1].skipped)
+    }
+
+    @Test
+    fun solarHeightMatchesMidnightDawnNoonDusk() {
+        assertEquals(-1f, app.materialclock.ui.screens.solarHeight(0f), 1e-4f)
+        assertEquals(0f, app.materialclock.ui.screens.solarHeight(6f), 1e-4f)
+        assertEquals(1f, app.materialclock.ui.screens.solarHeight(12f), 1e-4f)
+        assertEquals(0f, app.materialclock.ui.screens.solarHeight(18f), 1e-4f)
+    }
+
+    @Test
+    fun runwayFormattingIsCompact() {
+        assertEquals("7h 42m", app.materialclock.ui.screens.formatRunway(7 * 60 + 42))
+        assertEquals("8h 00m", app.materialclock.ui.screens.formatRunway(8 * 60))
+        assertEquals("45m", app.materialclock.ui.screens.formatRunway(45))
+        assertEquals("<1m", app.materialclock.ui.screens.formatRunway(0))
+    }
 }
