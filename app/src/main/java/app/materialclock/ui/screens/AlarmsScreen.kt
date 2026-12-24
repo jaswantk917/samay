@@ -232,7 +232,7 @@ fun AlarmsScreen(
             )
         }
         items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
-            TileRow(row, Modifier.animateItem()) { alarm, wide ->
+            TileRow(row, now, Modifier.animateItem()) { alarm, wide ->
                 AlarmTile(
                     alarm,
                     order,
@@ -368,22 +368,16 @@ private fun rememberMeridiemFit(
 ): MeridiemFit {
     val resolver = LocalFontFamilyResolver.current
     val density = LocalDensity.current
-    return remember(meridiem, minutes, hourCap, weight, density) {
-        // Measured at the size it will be drawn at, and **not** at some multiple of it.
-        //
-        // `getTextBounds` reports whole pixels, so measuring larger and scaling down is the obvious
-        // way to keep rounding out of the answer. It is wrong for this face: `opsz` is an axis here
-        // and [ClockFace.capitals] drives it from the size, so a 4x measurement is of a differently
-        // *shaped* glyph, and the `wdth` it solves comes out 3-6 dp narrow at the real size. Tried
-        // and measured; the pixel of rounding it saves is not worth the width it costs.
+    val bucketCap = ((hourCap.value / 2f).toInt() * 2f).coerceAtLeast(12f).dp
+    return remember(meridiem, minutes, bucketCap, weight, density) {
         val minuteInk = inkBounds(
             resolver, density, minutes,
             ClockFace.numerals(
-                hourCap * MINUTE_CAP_FRACTION, ClockFace.CONDENSED, weight,
+                bucketCap * MINUTE_CAP_FRACTION, ClockFace.CONDENSED, weight,
                 tracking = ClockFace.CONDENSED_TRACKING,
             ),
         )
-        val cap = hourCap * MERIDIEM_FRACTION
+        val cap = bucketCap * MERIDIEM_FRACTION
         fun measure(w: Float) = inkBounds(
             resolver, density, meridiem,
             ClockFace.capitals(cap, w, tracking = ClockFace.CONDENSED_TRACKING),
@@ -723,22 +717,52 @@ private fun DayLetters(
 /** Weight is the state, the same way it is on the numerals above. Not a second colour ramp. */
 private val GRID_GAP = 12.dp
 
-private class AlarmRow(val alarms: List<Alarm>, val weights: List<Float>)
+private class AlarmRow(val alarms: List<Alarm>)
 
 private fun Alarm.hasLetters() = !isOneShot && days.size != 7 && days != Alarm.WEEKDAYS && days != Alarm.WEEKENDS
 
-/**
- * Alarms in time order, two equal columns per row so every paired tile keeps identical cap height
- * and enough room for both "Tomorrow" and a 7-day strip beside its switch. An odd trailing alarm
- * spans the full row and lays its words beside the clock.
- */
-private fun pairUp(alarms: List<Alarm>, now: ZonedDateTime): List<AlarmRow> = alarms.chunked(2).map { pair ->
-    if (pair.size == 1) {
-        AlarmRow(pair, listOf(1f))
-    } else {
-        AlarmRow(pair, listOf(1f, 1f))
-    }
+private fun Alarm.isHeavy(now: ZonedDateTime) = hasLetters() || note(now) != null
+
+private fun Alarm.minComfortDp(now: ZonedDateTime): Float = when {
+    hasLetters() -> 162f
+    enabled || dayWord(now).length >= 6 -> 156f
+    else -> 126f
 }
+
+/**
+ * Smart staggered column split for a 2-alarm row:
+ * - Lets compact/disarmed tiles shrink cleanly beside a heavy (7-day or labeled) tile when screen
+ *   width allows, keeping the asymmetrical editorial rhythm.
+ * - Turning a compact tile ON smoothly expands it (and clamps to [minComfortDp]) so active words
+ *   like `"Tomorrow"` and armed numerals always fit without clipping.
+ */
+internal fun computeStaggeredFirstFraction(
+    a: Alarm,
+    b: Alarm,
+    now: ZonedDateTime,
+    roomDp: Float,
+): Float {
+    val safeRoom = roomDp.coerceAtLeast(1f)
+    val heavyA = a.isHeavy(now)
+    val heavyB = b.isHeavy(now)
+
+    val raw = when {
+        heavyA && !heavyB -> if (b.enabled) 0.56f else 0.62f
+        heavyB && !heavyA -> if (a.enabled) 0.44f else 0.38f
+        !heavyA && !heavyB && a.enabled != b.enabled -> if (a.enabled) 0.56f else 0.44f
+        heavyA && heavyB && a.enabled != b.enabled -> if (a.enabled) 0.54f else 0.46f
+        else -> 0.50f
+    }
+
+    val minA = (a.minComfortDp(now) / safeRoom).coerceIn(0.36f, 0.50f)
+    val minB = (b.minComfortDp(now) / safeRoom).coerceIn(0.36f, 0.50f)
+    val maxA = (1f - minB).coerceAtLeast(minA)
+    return raw.coerceIn(minA, maxA)
+}
+
+/** Alarms in time order, paired into 2-column smart rows (with an odd trailing alarm spanning full width). */
+private fun pairUp(alarms: List<Alarm>, now: ZonedDateTime): List<AlarmRow> =
+    alarms.chunked(2).map(::AlarmRow)
 
 /** The days in a word, for a tile that doesn't spell them out: "Every day", "Tomorrow". */
 private fun Alarm.dayWord(now: ZonedDateTime): String = when {
@@ -748,26 +772,47 @@ private fun Alarm.dayWord(now: ZonedDateTime): String = when {
 }
 
 /**
- * Lays a row's tiles out at their weights, all as tall as the tallest: each is measured once to
- * find its natural height, then placed at the row's.
+ * Lays a row's tiles out using live spring-animated staggered widths, all as tall as the tallest:
+ * toggling an alarm glides the column split cleanly on the theme's expressive spatial spring.
  */
 @Composable
-private fun TileRow(row: AlarmRow, modifier: Modifier, tile: @Composable (Alarm, Boolean) -> Unit) {
+private fun TileRow(
+    row: AlarmRow,
+    now: ZonedDateTime,
+    modifier: Modifier,
+    tile: @Composable (Alarm, Boolean) -> Unit,
+) {
     val wide = row.alarms.size == 1
-    SubcomposeLayout(modifier.fillMaxWidth()) { c ->
-        val gap = GRID_GAP.roundToPx()
-        val room = c.maxWidth - gap * (row.alarms.size - 1)
-        val sum = row.weights.sum()
-        val widths = row.weights.map { (room * it / sum).toInt() }.toMutableList()
-        widths[widths.lastIndex] = room - widths.dropLast(1).sum()
-        val natural = subcompose("probe") { row.alarms.forEach { tile(it, wide) } }
-            .mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i])).height }
-        val h = natural.max()
-        val placed = subcompose("tiles") { row.alarms.forEach { tile(it, wide) } }
-            .mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], h)) }
-        layout(c.maxWidth, h) {
-            var x = 0
-            placed.forEachIndexed { i, p -> p.place(x, 0); x += widths[i] + gap }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val roomDp = (maxWidth - GRID_GAP * (row.alarms.size - 1)).value
+        val targetFirst = if (row.alarms.size == 2) {
+            computeStaggeredFirstFraction(row.alarms[0], row.alarms[1], now, roomDp)
+        } else {
+            1f
+        }
+        val firstFraction by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetFirst,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "rowStagger",
+        )
+        SubcomposeLayout(Modifier.fillMaxWidth()) { c ->
+            val gap = GRID_GAP.roundToPx()
+            val room = c.maxWidth - gap * (row.alarms.size - 1)
+            val widths = if (row.alarms.size == 2) {
+                val w0 = (room * firstFraction).toInt().coerceIn(1, (room - 1).coerceAtLeast(1))
+                listOf(w0, room - w0)
+            } else {
+                listOf(room)
+            }
+            val natural = subcompose("probe") { row.alarms.forEach { tile(it, wide) } }
+                .mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i])).height }
+            val h = natural.max()
+            val placed = subcompose("tiles") { row.alarms.forEach { tile(it, wide) } }
+                .mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], h)) }
+            layout(c.maxWidth, h) {
+                var x = 0
+                placed.forEachIndexed { i, p -> p.place(x, 0); x += widths[i] + gap }
+            }
         }
     }
 }

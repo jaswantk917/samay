@@ -1,9 +1,5 @@
 package app.materialclock.ui
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -119,9 +115,26 @@ fun ClockApp(
     vm: ClockViewModel = viewModel(),
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val onboardingDone by vm.onboardingDone.collectAsStateWithLifecycle()
+    val bypassedByIntent = startTab != null || openAddAlarm
 
     ClockTheme(settings.theme) {
         CompositionLocalProvider(LocalBlur provides settings.theme.blur) {
+            if (onboardingDone == null && !bypassedByIntent) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+                return@CompositionLocalProvider
+            }
+
+            if (onboardingDone == false && !bypassedByIntent) {
+                app.materialclock.ui.screens.OnboardingScreen(
+                    settings = settings,
+                    onUpdateSettings = vm::updateSettings,
+                    onNumberSwiped = vm::markNumberSwipeSeen,
+                    onFinish = vm::completeOnboarding,
+                )
+                return@CompositionLocalProvider
+            }
+
             var tab by rememberSaveable {
                 mutableStateOf(startTab?.let { k -> Tab.entries.firstOrNull { it.key == k } } ?: Tab.ALARMS)
             }
@@ -132,12 +145,6 @@ fun ClockApp(
             var worldOffsetMinutes by remember { mutableIntStateOf(0) }
             val snackbar = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
-
-            // Asked once, on first composition. Denying it costs the notifications and nothing else.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
-            }
 
             val haptics = rememberHaptics()
             val tabs = Tab.entries.filter { it != Tab.WORLD || settings.world.enabled }

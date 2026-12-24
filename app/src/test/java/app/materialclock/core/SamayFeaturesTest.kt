@@ -290,4 +290,33 @@ class SamayFeaturesTest {
             HorizonSignals.evaluate(listOf(workAlarm, earlyAlarm), listOf(flight), wedEvening, emptySet(), calendarEnabled = true),
         )
     }
+
+    @Test
+    fun staggeredAlarmGridShrinksWhenCompactAndExpandsWhenArmed() {
+        val compactOff = Alarm(id = 1, time = LocalTime.of(2, 0), label = "", days = emptySet(), enabled = false)
+        val compactOn = compactOff.copy(enabled = true)
+        val heavy = Alarm(
+            id = 2,
+            time = LocalTime.of(6, 40),
+            label = "Gym",
+            days = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+            enabled = false,
+        )
+
+        // Pixel-sized row (~368 dp): disarmed light tile shrinks cleanly into staggered split.
+        val offFracWide = app.materialclock.ui.screens.computeStaggeredFirstFraction(compactOff, heavy, now, roomDp = 368f)
+        val onFracWide = app.materialclock.ui.screens.computeStaggeredFirstFraction(compactOn, heavy, now, roomDp = 368f)
+        assertTrue(offFracWide < 0.42f)
+        assertTrue(onFracWide > offFracWide)
+        assertTrue(onFracWide * 368f >= 156f)
+
+        // Compact phone (~316 dp): turning it ON expands to guarantee >= 156 dp so "Tomorrow" never clips.
+        val onFracSmall = app.materialclock.ui.screens.computeStaggeredFirstFraction(compactOn, heavy, now, roomDp = 316f)
+        assertTrue(onFracSmall * 316f >= 155f)
+
+        // Two light tiles: turning the first ON lets it take subtle visual focus over the sleeping neighbor.
+        val lightPeerOff = Alarm(id = 3, time = LocalTime.of(9, 0), label = "", days = emptySet(), enabled = false)
+        val armedFocus = app.materialclock.ui.screens.computeStaggeredFirstFraction(compactOn, lightPeerOff, now, roomDp = 368f)
+        assertTrue(armedFocus > 0.52f)
+    }
 }

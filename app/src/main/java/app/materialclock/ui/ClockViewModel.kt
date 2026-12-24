@@ -102,6 +102,9 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         store.gestureHints.stateIn(viewModelScope, SharingStarted.Eagerly, GestureHints())
     val dismissedHorizonKeys: StateFlow<Set<String>> =
         store.dismissedHorizonKeys.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    /** Null until DataStore emits its first value, avoiding a 1-frame flash of onboarding on cold launch. */
+    val onboardingDone: StateFlow<Boolean?> =
+        store.onboardingDone.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val stopwatch: StateFlow<Stopwatch> =
         store.stopwatch.stateIn(viewModelScope, SharingStarted.Eagerly, Stopwatch())
 
@@ -153,6 +156,8 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     fun markNumberSwipeSeen() = viewModelScope.launch { store.markNumberSwipeSeen() }
 
     fun markTimerSwipeSeen() = viewModelScope.launch { store.markTimerSwipeSeen() }
+
+    fun completeOnboarding() = viewModelScope.launch { store.completeOnboarding() }
 
     fun dismissHorizonSuggestion(key: String) = viewModelScope.launch { store.dismissHorizonKey(key) }
 
