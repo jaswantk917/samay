@@ -68,33 +68,45 @@ fun WidgetsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        SheetColumn(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-        ) {
-            Text(
-                "Widgets",
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-            Spacer(Modifier.height(14.dp))
+        WidgetsSheetContent(
+            canPin = canPin,
+            onPin = { kind ->
+                haptics.play(Haptic.Confirm)
+                WidgetEntryPoints.requestPin(context, kind, settings)
+                onDismiss()
+            },
+        )
+    }
+}
 
-            SettingsGroup {
-                WidgetKind.entries.forEachIndexed { idx, kind ->
-                    WidgetGalleryCard(
-                        kind = kind,
-                        position = cardPosition(idx, WidgetKind.entries.size),
-                        canPin = canPin,
-                        onAdd = {
-                            haptics.play(Haptic.Confirm)
-                            WidgetEntryPoints.requestPin(context, kind, settings)
-                            onDismiss()
-                        },
-                    )
-                }
+@Composable
+internal fun WidgetsSheetContent(
+    canPin: Boolean = true,
+    onPin: (WidgetKind) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    SheetColumn(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+    ) {
+        Text(
+            "Widgets",
+            style = MaterialTheme.typography.headlineMediumEmphasized,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+
+        SettingsGroup {
+            WidgetKind.entries.forEachIndexed { idx, kind ->
+                WidgetGalleryCard(
+                    kind = kind,
+                    position = cardPosition(idx, WidgetKind.entries.size),
+                    canPin = canPin,
+                    onAdd = { onPin(kind) },
+                )
             }
         }
     }

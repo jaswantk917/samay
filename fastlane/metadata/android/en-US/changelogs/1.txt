@@ -1,0 +1,6 @@
+Initial open-source release of Samay:
+• 24-hour interactive Solar Horizon and smart staggered alarm grid
+• Swipe-to-set digits, tactile Winder timer, learned frequent timer chips, and wavy progress rings
+• Multi-city analog World Clock and precision lap Stopwatch with crisp haptics
+• 5 expressive home-screen widgets including Stacked Cookie Digital Clock and Alarm Horizon
+• Material 3 Expressive themes, Material You, pure black AMOLED Dark, and zero INTERNET permission

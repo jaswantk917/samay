@@ -1,0 +1,25 @@
+Samay is a calm, expressive Material 3 clock for Android — built for daily utility with zero ads, zero tracking, and zero network permissions.
+
+Alarms you can read at a glance
+• Interactive 24-hour Solar Horizon plotting every armed alarm across day and night — drag along the curve to see when each alarm rings
+• Smart staggered alarm grid that keeps active alarms bold and readable
+• Swipe directly over hour or minute numbers to adjust time fast, or use the tactile dial
+• One-tap skip for tomorrow, gentle fade-in wake volume, custom snooze, and tap or slide-to-dismiss
+• Weekend skip prompts plus strictly optional local calendar checks for holidays and early events (off by default, never leaves your phone)
+
+Timers shaped for muscle memory
+• Set durations with the keypad, tactile Winder wheel, or by swiping across the digits
+• Run multiple named timers together with expressive wavy progress rings and live Android notifications
+• Automatically surfaces quick preset chips for durations you run repeatedly
+
+World Clock & Precision Stopwatch
+• Multi-city analog clock face with clear solar day/night context and instant city comparison
+• Clean lap stopwatch with crisp, tight haptics tuned to every physical interaction
+
+5 Expressive Home-Screen Widgets
+• Stacked Cookie Digital Clock, 24h Alarm Horizon, Next Alarm, Live Timer, and Expressive Analog Clock — preview and pin them directly from Settings
+
+Private & Open Source
+• Signature Samay palette plus curated Material 3 Expressive themes, Material You wallpaper colors, Light/Dark/System mode, and pure black AMOLED Dark
+• No INTERNET permission in the manifest — everything stays strictly on your device
+• Free, ad-free, and MIT open source at github.com/jaswantk917/samay

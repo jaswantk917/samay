@@ -154,6 +154,13 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             w: Int,
             h: Int,
         ): RemoteViews {
+            val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+            val minDimDp = minOf(w, h) / density
+            // Scale numerals & metadata in dp (immune to system fontScale) so the bottom line stays
+            // well inside the inscribed circle of Cookie12Sided with zero scallop edge clipping.
+            val digitDp = (minDimDp * 0.27f).coerceIn(30f, 62f)
+            val metaDp = (minDimDp * 0.066f).coerceIn(9f, 13f)
+
             val scheme = WidgetColours.resolveAppScheme(context, settings)
             val bgIcon = renderCookieBackdrop(
                 w = w.coerceAtMost(540),
@@ -163,6 +170,10 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             )
             val views = RemoteViews(context.packageName, R.layout.widget_stacked_clock)
             views.setImageViewIcon(R.id.shape_bg, bgIcon)
+            views.setTextViewTextSize(R.id.clock_hour, android.util.TypedValue.COMPLEX_UNIT_DIP, digitDp)
+            views.setTextViewTextSize(R.id.clock_minute, android.util.TypedValue.COMPLEX_UNIT_DIP, digitDp)
+            views.setTextViewTextSize(R.id.clock_date, android.util.TypedValue.COMPLEX_UNIT_DIP, metaDp)
+            views.setTextViewTextSize(R.id.clock_alarm, android.util.TypedValue.COMPLEX_UNIT_DIP, metaDp)
             views.setTextColor(R.id.clock_hour, scheme.onPrimaryContainer.toArgb())
             views.setTextColor(R.id.clock_minute, scheme.tertiary.toArgb())
             views.setTextColor(R.id.clock_date, scheme.onPrimaryContainer.copy(alpha = 0.78f).toArgb())

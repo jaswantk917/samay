@@ -42,7 +42,7 @@
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:fontFamily="@font/google_sans_flex"
-                android:textSize="13sp"
+                android:textSize="12.5dp"
                 android:maxLines="1"
                 android:ellipsize="end" />
         </LinearLayout>
@@ -50,22 +50,32 @@
         <Chronometer
             android:id="@+id/timer_chrono"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
             android:fontFamily="@font/google_sans_flex"
             android:includeFontPadding="false"
-            android:textSize="36sp"
+            android:textSize="32dp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="18dp"
+            android:autoSizeMaxTextSize="34dp"
+            android:autoSizeStepGranularity="2dp"
             android:textStyle="bold"
             android:maxLines="1" />
 
         <TextView
             android:id="@+id/timer_paused_text"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
             android:fontFamily="@font/google_sans_flex"
             android:includeFontPadding="false"
-            android:textSize="36sp"
+            android:textSize="32dp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="18dp"
+            android:autoSizeMaxTextSize="34dp"
+            android:autoSizeStepGranularity="2dp"
             android:textStyle="bold"
             android:maxLines="1"
             android:visibility="gone" />
@@ -73,7 +83,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <FrameLayout
@@ -95,10 +105,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="center"
+                    android:paddingHorizontal="6dp"
                     android:fontFamily="@font/google_sans_flex"
                     android:textStyle="bold"
-                    android:textSize="13sp"
-                    android:maxLines="1" />
+                    android:textSize="12.5dp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
             </FrameLayout>
 
             <FrameLayout
@@ -121,10 +133,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="center"
+                    android:paddingHorizontal="6dp"
                     android:fontFamily="@font/google_sans_flex"
                     android:textStyle="bold"
-                    android:textSize="13sp"
-                    android:maxLines="1" />
+                    android:textSize="12.5dp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>
@@ -159,19 +173,21 @@
                 android:text="Quick timer"
                 android:fontFamily="@font/google_sans_flex"
                 android:textStyle="bold"
-                android:textSize="14sp" />
+                android:textSize="13.5dp"
+                android:maxLines="1"
+                android:ellipsize="end" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <FrameLayout
                 android:id="@+id/quick_1m"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -190,13 +206,14 @@
                     android:text="1m"
                     android:fontFamily="@font/google_sans_flex"
                     android:textStyle="bold"
-                    android:textSize="15sp" />
+                    android:textSize="14dp"
+                    android:maxLines="1" />
             </FrameLayout>
 
             <FrameLayout
                 android:id="@+id/quick_5m"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp">
 
@@ -216,13 +233,14 @@
                     android:text="5m"
                     android:fontFamily="@font/google_sans_flex"
                     android:textStyle="bold"
-                    android:textSize="15sp" />
+                    android:textSize="14dp"
+                    android:maxLines="1" />
             </FrameLayout>
 
             <FrameLayout
                 android:id="@+id/quick_10m"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp">
 
@@ -242,7 +260,8 @@
                     android:text="10m"
                     android:fontFamily="@font/google_sans_flex"
                     android:textStyle="bold"
-                    android:textSize="15sp" />
+                    android:textSize="14dp"
+                    android:maxLines="1" />
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>

@@ -17,7 +17,8 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:gravity="center"
-        android:padding="12dp">
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="16dp">
 
         <TextView
             android:layout_width="wrap_content"
@@ -27,27 +28,29 @@
             android:fontFamily="@font/google_sans_flex"
             android:textStyle="bold"
             android:includeFontPadding="false"
-            android:textSize="52sp" />
+            android:textSize="40dp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="-10dp"
+            android:layout_marginTop="-6dp"
             android:text="15"
             android:textColor="#FFD8E4"
             android:fontFamily="@font/google_sans_flex"
             android:textStyle="bold"
             android:includeFontPadding="false"
-            android:textSize="52sp" />
+            android:textSize="40dp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:text="Wed 23 · 7:15a"
             android:textColor="#D0BCFF"
             android:fontFamily="@font/google_sans_flex"
             android:textStyle="bold"
-            android:textSize="12sp" />
+            android:textSize="10.5dp"
+            android:maxLines="1"
+            android:ellipsize="end" />
     </LinearLayout>
 </FrameLayout>

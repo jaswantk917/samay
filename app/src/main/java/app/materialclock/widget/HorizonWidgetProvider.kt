@@ -254,17 +254,13 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             }
             val heroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = boldFont
-                textSize = 23f * dp
+                textSize = 22f * dp
                 color = onSurface
                 fontFeatureSettings = "tnum"
             }
 
-            val eyebrowY = padTop - eyebrowPaint.ascent()
-            canvas.drawText(eyebrow, padH, eyebrowY, eyebrowPaint)
-            val heroY = eyebrowY + 3f * dp - heroPaint.ascent()
-            canvas.drawText(heroText, padH, heroY, heroPaint)
-
-            // Top-right next alarm pill.
+            // Compute top-right next alarm pill first so eyebrow/hero can never collide into it.
+            var textMaxW = (w - padH * 2f).coerceAtLeast(40f * dp)
             if (nextPair != null) {
                 val timeStr = DateFormat.getTimeFormat(context)
                     .format(Date(nextPair.second.toInstant().toEpochMilli()))
@@ -279,11 +275,27 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                 val pillW = tw + 20f * dp
                 val pillL = w - padH - pillW
                 val pillT = padTop + 4f * dp
+                textMaxW = (pillL - padH - 8f * dp).coerceAtLeast(40f * dp)
                 val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tertiaryContainer }
                 canvas.drawRoundRect(RectF(pillL, pillT, pillL + pillW, pillT + pillH), pillH / 2f, pillH / 2f, pillBgPaint)
                 val textY = pillT + pillH / 2f - (pillTextPaint.ascent() + pillTextPaint.descent()) / 2f
                 canvas.drawText(timeStr, pillL + (pillW - tw) / 2f, textY, pillTextPaint)
             }
+
+            fun fitLine(text: String, paint: Paint): String {
+                if (paint.measureText(text) <= textMaxW) return text
+                val ell = "…"
+                var cut = text.length - 1
+                while (cut > 1 && paint.measureText(text.substring(0, cut).trimEnd() + ell) > textMaxW) {
+                    cut--
+                }
+                return text.substring(0, cut.coerceAtLeast(1)).trimEnd() + ell
+            }
+
+            val eyebrowY = padTop - eyebrowPaint.ascent()
+            canvas.drawText(fitLine(eyebrow, eyebrowPaint), padH, eyebrowY, eyebrowPaint)
+            val heroY = eyebrowY + 3f * dp - heroPaint.ascent()
+            canvas.drawText(fitLine(heroText, heroPaint), padH, heroY, heroPaint)
 
             // Solar wave geometry below header.
             val chartTop = heroY + 10f * dp

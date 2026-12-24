@@ -79,9 +79,6 @@ class ClockStore(private val context: Context) {
     val dismissedHorizonKeys: Flow<Set<String>> = context.prefs.data.map { p ->
         p[KEY_HORIZON_DISMISSED]?.let(::parseStringList)?.toSet() ?: emptySet()
     }
-    val onboardingDone: Flow<Boolean> = context.prefs.data.map { p ->
-        p[KEY_ONBOARDING_DONE] ?: false
-    }
     val stopwatch: Flow<Stopwatch> = context.prefs.data.map { p ->
         p[KEY_STOPWATCH]?.let(::parseStopwatch) ?: Stopwatch()
     }
@@ -136,10 +133,6 @@ class ClockStore(private val context: Context) {
 
     suspend fun markTimerSwipeSeen() {
         context.prefs.edit { it[KEY_HINT_TIMER_SWIPE] = true }
-    }
-
-    suspend fun completeOnboarding() {
-        context.prefs.edit { it[KEY_ONBOARDING_DONE] = true }
     }
 
     suspend fun dismissHorizonKey(key: String) {
@@ -278,7 +271,6 @@ class ClockStore(private val context: Context) {
         private val KEY_HINT_NUMBER_SWIPE = booleanPreferencesKey("hintNumberSwipe")
         private val KEY_HINT_TIMER_SWIPE = booleanPreferencesKey("hintTimerSwipe")
         private val KEY_HORIZON_DISMISSED = stringPreferencesKey("horizonDismissed")
-        private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboardingDone")
         private val KEY_STOPWATCH = stringPreferencesKey("stopwatch")
         private val KEY_NEXT_ID = longPreferencesKey("nextId")
 

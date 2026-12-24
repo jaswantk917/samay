@@ -104,35 +104,53 @@ fun SettingsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        SheetColumn(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-        ) {
-            Text(
-                "Settings",
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-
-            LookSection(settings, onChange)
-            AlarmSection(settings, expandedKey, ::toggle, onChange)
-            TimerSection(settings, onChange)
-            MoreSection(
-                settings = settings,
-                expandedKey = expandedKey,
-                onToggleExpand = ::toggle,
-                onOpenWidgets = { showWidgets = true },
-                onChange = onChange,
-            )
-            SuiteFooter()
-        }
+        SettingsSheetContent(
+            settings = settings,
+            expandedKey = expandedKey,
+            onToggleExpand = ::toggle,
+            onOpenWidgets = { showWidgets = true },
+            onChange = onChange,
+        )
     }
 
     if (showWidgets) {
         WidgetsSheet(settings = settings, onDismiss = { showWidgets = false })
+    }
+}
+
+@Composable
+internal fun SettingsSheetContent(
+    settings: ClockSettings,
+    expandedKey: String? = null,
+    onToggleExpand: (String) -> Unit = {},
+    onOpenWidgets: () -> Unit = {},
+    onChange: ((ClockSettings) -> ClockSettings) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    SheetColumn(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+    ) {
+        Text(
+            "Settings",
+            style = MaterialTheme.typography.headlineMediumEmphasized,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+
+        LookSection(settings, onChange)
+        AlarmSection(settings, expandedKey, onToggleExpand, onChange)
+        TimerSection(settings, onChange)
+        MoreSection(
+            settings = settings,
+            expandedKey = expandedKey,
+            onToggleExpand = onToggleExpand,
+            onOpenWidgets = onOpenWidgets,
+            onChange = onChange,
+        )
+        SuiteFooter()
     }
 }
 
