@@ -133,7 +133,12 @@ object ClockFace {
         val roundness: Int,
     )
 
-    private val cache = HashMap<FamilyKey, FontFamily>()
+    private const val MAX_FAMILY_CACHE = 128
+
+    private val cache = object : LinkedHashMap<FamilyKey, FontFamily>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FamilyKey, FontFamily>?): Boolean =
+            size > MAX_FAMILY_CACHE
+    }
 
     /** Google Sans Flex pinned to one point in axis space. */
     fun family(
@@ -155,20 +160,22 @@ object ClockFace {
             grade = clampedGrade.toInt(),
             roundness = clampedRound.toInt(),
         )
-        return cache.getOrPut(key) {
-            FontFamily(
-                Font(
-                    resId = R.font.google_sans_flex,
-                    weight = FontWeight(clampedWeight),
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.Setting("opsz", clampedOpsz),
-                        FontVariation.Setting("wdth", clampedWidth),
-                        FontVariation.Setting("wght", clampedWeight.toFloat()),
-                        FontVariation.Setting("GRAD", clampedGrade),
-                        FontVariation.Setting("ROND", clampedRound),
+        return synchronized(cache) {
+            cache.getOrPut(key) {
+                FontFamily(
+                    Font(
+                        resId = R.font.google_sans_flex,
+                        weight = FontWeight(clampedWeight),
+                        variationSettings = FontVariation.Settings(
+                            FontVariation.Setting("opsz", clampedOpsz),
+                            FontVariation.Setting("wdth", clampedWidth),
+                            FontVariation.Setting("wght", clampedWeight.toFloat()),
+                            FontVariation.Setting("GRAD", clampedGrade),
+                            FontVariation.Setting("ROND", clampedRound),
+                        ),
                     ),
-                ),
-            )
+                )
+            }
         }
     }
 
@@ -360,8 +367,10 @@ fun CapText(
     weight: Int = 500,
     tracking: Float = 0f,
 ) {
-    val style = ClockFace.capitals(capHeight, width, weight, tracking).copy(color = color)
-    InkTight(text, style, capHeight, modifier)
+    val style = remember(capHeight, width, weight, tracking) {
+        ClockFace.capitals(capHeight, width, weight, tracking)
+    }
+    InkTight(text, style, color, capHeight, modifier)
 }
 
 /**
@@ -386,7 +395,9 @@ fun StretchedCaps(
     width: Float = ClockFace.CONDENSED,
     weight: Int = 600,
 ) {
-    val style = ClockFace.capitals(capHeight, width, weight).copy(color = color)
+    val style = remember(capHeight, width, weight, color) {
+        ClockFace.capitals(capHeight, width, weight).copy(color = color)
+    }
     StretchedCaps(AnnotatedString(text), style, capHeight, scaleX, modifier)
 }
 
@@ -420,10 +431,6 @@ fun StretchedCaps(
                 style = style,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.graphicsLayer {
-                    this.scaleX = scaleX
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                },
             )
         },
         modifier = modifier,
@@ -435,7 +442,57 @@ fun StretchedCaps(
         // A transform does not change layout width, so the reported width is scaled here too;
         // otherwise the row claims its unsqueezed width and shoves the switch off the tile.
         layout((placeable.width * scaleX).toInt(), capHeight.roundToPx()) {
-            placeable.place(0, -inkTop)
+            placeable.placeWithLayer(0, -inkTop) {
+                this.scaleX = scaleX
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+        }
+    }
+}
+
+/**
+ * Width-adaptive variant of [StretchedCaps] that fits into `min(maxTargetWidth, constraints.maxWidth)`
+ * purely during the layout + layer phase — avoiding nested `BoxWithConstraints` subcompositions and
+ * per-frame `TextMeasurer.measure` calls while an alarm tile's width is morphing.
+ */
+@Composable
+fun StretchedCapsFit(
+    text: AnnotatedString,
+    style: TextStyle,
+    capHeight: Dp,
+    maxTargetWidth: Dp,
+    firstBaselinePx: Float,
+    measuredWidthPx: Int,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        content = {
+            BasicText(
+                text = text,
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+            )
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val placeable = measurables.first().measure(
+            Constraints(maxWidth = Constraints.Infinity, maxHeight = Constraints.Infinity),
+        )
+        val capPx = capHeight.toPx()
+        val inkTop = (firstBaselinePx - capPx).toInt()
+        val availPx = if (constraints.hasBoundedWidth) {
+            minOf(maxTargetWidth.toPx(), constraints.maxWidth.toFloat())
+        } else {
+            maxTargetWidth.toPx()
+        }.coerceAtLeast(1f)
+        val baseWidth = maxOf(measuredWidthPx, placeable.width, 1).toFloat()
+        val scaleX = availPx / baseWidth
+        layout((placeable.width * scaleX).toInt().coerceAtLeast(1), capHeight.roundToPx()) {
+            placeable.placeWithLayer(0, -inkTop) {
+                this.scaleX = scaleX
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
         }
     }
 }
@@ -452,9 +509,10 @@ fun Numerals(
     tracking: Float = 0f,
     slashedZero: Boolean = false,
 ) {
-    val style = ClockFace.numerals(capHeight, width, weight, tabular, tracking, slashedZero)
-        .copy(color = color)
-    InkTight(text, style, capHeight, modifier)
+    val style = remember(capHeight, width, weight, tabular, tracking, slashedZero) {
+        ClockFace.numerals(capHeight, width, weight, tabular, tracking, slashedZero)
+    }
+    InkTight(text, style, color, capHeight, modifier)
 }
 
 /**
@@ -465,17 +523,37 @@ fun Numerals(
  * letters about 5 dp below the switch they were supposed to line up with, because whatever
  * `includeFontPadding = false` actually uses for the first line's top is not that number. A
  * measured baseline needs no assumption at all, since ink top is simply `baseline − capHeight`.
+ *
+ * Color is supplied separately via `BasicText`'s `ColorProducer` so animating ink color stays in
+ * the draw phase and never invalidates [measurer.measure].
  */
 @Composable
-private fun InkTight(text: String, style: TextStyle, capHeight: Dp, modifier: Modifier) {
+private fun InkTight(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    capHeight: Dp,
+    modifier: Modifier,
+) {
     val density = LocalDensity.current
     val fixedStyle = remember(style, density.fontScale) {
-        style.copy(fontSize = (style.fontSize.value / density.fontScale).sp)
+        style.copy(
+            color = Color.Unspecified,
+            fontSize = (style.fontSize.value / density.fontScale).sp,
+        )
     }
     val measurer = rememberTextMeasurer()
     val layout = remember(text, fixedStyle) { measurer.measure(text, fixedStyle) }
     Layout(
-        content = { BasicText(text = text, style = fixedStyle, maxLines = 1, softWrap = false) },
+        content = {
+            BasicText(
+                text = text,
+                style = fixedStyle,
+                color = { color },
+                maxLines = 1,
+                softWrap = false,
+            )
+        },
         modifier = modifier,
     ) { measurables, _ ->
         // Unbounded: a text box is taller than its ink, and handing it the reported height would

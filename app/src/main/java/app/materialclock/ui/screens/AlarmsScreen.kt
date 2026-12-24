@@ -3,7 +3,7 @@ package app.materialclock.ui.screens
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,8 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
@@ -63,7 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -84,6 +86,7 @@ import app.materialclock.ui.theme.Numerals
 import app.materialclock.ui.theme.inkBounds
 import app.materialclock.ui.theme.rememberInkBounds
 import app.materialclock.ui.theme.StretchedCaps
+import app.materialclock.ui.theme.StretchedCapsFit
 import java.time.DayOfWeek
 
 /**
@@ -210,133 +213,139 @@ fun AlarmsScreen(
         }
         return
     }
-    val rows = remember(alarms, now) { pairUp(alarms, now) }
-    var highlightedId by remember { mutableStateOf<Long?>(null) }
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(GRID_GAP),
-    ) {
-        item(key = "horizon") {
-            AlarmHorizon(
-                alarms = alarms,
-                now = now,
-                suggestion = suggestion,
-                onEditAlarm = onEdit,
-                onCreateAt = onCreateAt,
-                onCreateSuggested = onCreateSuggested,
-                onSkipAlarm = { id -> onSkip(id, true) },
-                onDismissSuggestion = onDismissSuggestion,
-                onHighlightChange = { highlightedId = it },
-                modifier = Modifier.animateItem(),
-            )
+    val rows = remember(alarms) { pairUp(alarms) }
+    val fitMetrics = rememberGridFitMetrics()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val noteLineHeightSp = MaterialTheme.typography.labelLarge.lineHeight
+    val noteLineHeight = remember(noteLineHeightSp, density) {
+        with(density) {
+            if (noteLineHeightSp.isSp) noteLineHeightSp.toDp() else 20.dp
         }
-        items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
-            TileRow(row, now, Modifier.animateItem()) { alarm, wide ->
-                AlarmTile(
-                    alarm,
-                    order,
+    }
+    var highlightedId by remember { mutableStateOf<Long?>(null) }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val rowWidth = (
+            maxWidth -
+                contentPadding.calculateLeftPadding(layoutDirection) -
+                contentPadding.calculateRightPadding(layoutDirection)
+            ).coerceAtLeast(1.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+        ) {
+            item(key = "horizon") {
+                AlarmHorizon(
+                    alarms = alarms,
                     now = now,
-                    highlighted = highlightedId == alarm.id,
-                    onToggle = { onToggle(alarm.id) },
-                    onEdit = { onEdit(alarm) },
-                    onDelete = { onDelete(alarm) },
-                    onSkip = { skip -> onSkip(alarm.id, skip) },
-                    wide = wide,
+                    suggestion = suggestion,
+                    onEditAlarm = onEdit,
+                    onCreateAt = onCreateAt,
+                    onCreateSuggested = onCreateSuggested,
+                    onSkipAlarm = { id -> onSkip(id, true) },
+                    onDismissSuggestion = onDismissSuggestion,
+                    onHighlightChange = { highlightedId = it },
+                    modifier = Modifier.animateItem(),
                 )
+            }
+            items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
+                TileRow(
+                    row = row,
+                    now = now,
+                    rowWidth = rowWidth,
+                    fitMetrics = fitMetrics,
+                    noteLineHeight = noteLineHeight,
+                    modifier = Modifier.animateItem(),
+                ) { alarm, wide, targetWidth ->
+                    AlarmTile(
+                        alarm = alarm,
+                        order = order,
+                        now = now,
+                        targetWidth = targetWidth,
+                        fitMetrics = fitMetrics,
+                        highlighted = highlightedId == alarm.id,
+                        onToggle = { onToggle(alarm.id) },
+                        onEdit = { onEdit(alarm) },
+                        onDelete = { onDelete(alarm) },
+                        onSkip = { skip -> onSkip(alarm.id, skip) },
+                        wide = wide,
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * The one cap height every tile in the grid is set at.
- *
- * Everything here is linear in the cap. The numerals are ink-tight, the gap is a fraction of the
- * cap and the meridiem is a fraction of the cap, so one measurement at a reference size gives the
- * constant of proportionality and the answer is a division.
- *
- * ## Why this takes no arguments about *this* tile
- *
- * It used to. It solved the cap per tile from that tile's own **ink**, and returned a per-tile
- * shift that centred that ink. Both were wrong, and together they were the whole bug:
- *
- *  - **Ink varies with the digits.** At `wdth` 25 a four-digit time spans 0.645 em (`11:15`) to
- *    0.820 em (`06:40`) in proportional figures. On a 174 dp tile that is a 45 dp swing in the
- *    block's width.
- *  - **The ceiling always won.** Solved over all 720 times, the width fit *never* came in under
- *    the old `0.62 * tileHeight` ceiling. The cap was therefore always the ceiling, the fit never
- *    bound, and every one of those 45 dp went into slack instead of into the numeral.
- *  - **The shift then split that slack.** `06:40` filled the tile and sat on a 12.7 dp margin;
- *    `07:15` was 35 dp narrower and sat on a 22.5 dp one. Two tiles side by side, ten dp apart,
- *    for no reason a reader could see.
- *
- * The fix is upstream of all three: with tabular figures every time is the same number of identical
- * cells, so there is exactly one answer and it is the same for every tile. This function computes
- * it from `"00"` at [ClockFace.WEIGHT_ON], never from the tile's own time or weight, precisely so
- * that it cannot come out differently anywhere.
- *
- * It still divides by [available], so a wider or narrower tile still gets a cap that fits, and
- * [ceiling] still stops a wide tile growing the numeral down into the switch.
- *
- * The meridiem stays in the max for safety, though tabular minutes are now always the wider of the
- * two: `00` at 0.743 cap is 71.5 dp against `AM`'s 28 dp at 0.145 cap.
+ * Closed-form grid-wide proportion constants for [AlarmTile] numerals, measured once at
+ * [REFERENCE_CAP_DP] and reused across every tile without per-tile or per-frame font measurements.
  */
 private class TimeFit(val cap: Dp, val padStart: Dp, val padEnd: Dp)
 
+private class GridFitMetrics(
+    val k: Float,
+    val lf: Float,
+    val rf: Float,
+) {
+    fun solve(tileWidth: Dp, inset: Dp): TimeFit {
+        val cap = ((tileWidth - inset * 2f) / (k - lf - rf)).coerceAtLeast(12.dp)
+        val slack = tileWidth - cap * k
+        val padStart = (slack + cap * (rf - lf)) / 2f
+        return TimeFit(cap = cap, padStart = padStart, padEnd = slack - padStart)
+    }
+}
+
+private fun tileInset(tileWidth: Dp): Dp = (tileWidth * 0.095f).coerceIn(12.dp, CONTENT_INSET_DP.dp)
+
+private fun computeTileHeight(
+    tileWidth: Dp,
+    wide: Boolean,
+    hasNote: Boolean,
+    noteLineHeight: Dp,
+    metrics: GridFitMetrics,
+): Dp {
+    val numeralWidth = if (wide) ((tileWidth - GRID_GAP) / 2f).coerceAtLeast(1.dp) else tileWidth
+    val inset = tileInset(numeralWidth)
+    val cap = metrics.solve(numeralWidth, inset).cap
+    if (wide) return inset * 2 + cap
+    val timeToDays = (cap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
+    val noteExtra = if (hasNote) noteLineHeight else 0.dp
+    return inset * 2 + cap + timeToDays + SWITCH_ROW_VISIBLE_DP.dp + noteExtra
+}
+
 @Composable
-private fun fittedTime(meridiem: String, tileWidth: Dp, target: Dp): TimeFit {
+private fun rememberGridFitMetrics(): GridFitMetrics {
     val density = LocalDensity.current
     val ref = REFERENCE_CAP_DP.dp
-    // `WEIGHT_ON` whatever this tile's weight is, and "00" whatever its time is. Both are
-    // deliberate: the answer has to be the *same number on every tile in the grid*, so it may not
-    // depend on either. Armed is the wider of the two weights, so solving from it is also what
-    // guarantees no tile overflows.
-    val hourStyle = ClockFace.numerals(
-        ref, ClockFace.CONDENSED, ClockFace.WEIGHT_ON,
-        tabular = true, tracking = ClockFace.CONDENSED_TRACKING,
-    )
-    val minuteStyle = ClockFace.numerals(
-        ref * MINUTE_CAP_FRACTION, ClockFace.CONDENSED, ClockFace.WEIGHT_ON,
-        tabular = true, tracking = ClockFace.CONDENSED_TRACKING,
-    )
-    val meridiemStyle = ClockFace.capitals(
-        ref * MERIDIEM_FRACTION, ClockFace.CONDENSED, tracking = ClockFace.CONDENSED_TRACKING,
-    )
+    val hourStyle = remember {
+        ClockFace.numerals(
+            ref, ClockFace.CONDENSED, ClockFace.WEIGHT_ON,
+            tabular = true, tracking = ClockFace.CONDENSED_TRACKING,
+        )
+    }
+    val minuteStyle = remember {
+        ClockFace.numerals(
+            ref * MINUTE_CAP_FRACTION, ClockFace.CONDENSED, ClockFace.WEIGHT_ON,
+            tabular = true, tracking = ClockFace.CONDENSED_TRACKING,
+        )
+    }
+    val meridiemStyle = remember {
+        ClockFace.capitals(
+            ref * MERIDIEM_FRACTION, ClockFace.CONDENSED, tracking = ClockFace.CONDENSED_TRACKING,
+        )
+    }
     val h = rememberInkBounds("00", hourStyle)
     val m = rememberInkBounds("00", minuteStyle)
-    val a = rememberInkBounds(meridiem, meridiemStyle)
+    val a = rememberInkBounds("AM", meridiemStyle)
 
-    return remember(h, m, a, tileWidth, target, density) {
+    return remember(h, m, a, density) {
         with(density) {
-            // **Advance, not ink.** Ink is what varies between digits even when tabular has made
-            // the cells identical, so fitting to ink puts the variation straight back into the
-            // margins. The advance box is the grid the digits are set on, and it is the thing that
-            // has to line up from tile to tile.
             val trailing = if (m.advance >= a.advance) m else a
-
-            // Everything as a multiple of the cap, so the whole thing solves in closed form.
-            //  k  is the block's advance
-            //  lf is how far the hour's ink starts inside the block's leading edge
-            //  rf is how far the trailing ink stops short of its trailing edge
             val k = (h.advance + maxOf(m.advance, a.advance)).toDp() / ref + GAP_FRACTION
             val lf = h.left.toDp() / ref
             val rf = trailing.right.toDp() / ref
-
-            // Solve the cap that puts the **ink**, not the box, exactly [target] from both edges:
-            //     target + lf*cap + k*cap + rf*cap + target = tileWidth
-            // The two bearings are not equal: the hour's is at full size, the trailing element's at
-            // 0.743 of it less a step of negative tracking. That is precisely why padding the box
-            // symmetrically cannot square the two visible margins, and why an earlier "shift by half
-            // the difference" only ever closed part of the gap. Solving for the ink leaves no gap.
-            val cap = (tileWidth - target * 2f) / (k - lf - rf)
-
-            // The block fills exactly, so this is nought. It is kept because it is what makes
-            // the two *ink* margins equal rather than the two box margins, if a caller ever
-            // clamps the cap.
-            val slack = tileWidth - cap * k
-            val padStart = (slack + cap * (rf - lf)) / 2f
-            TimeFit(cap = cap, padStart = padStart, padEnd = slack - padStart)
+            GridFitMetrics(k = k, lf = lf, rf = rf)
         }
     }
 }
@@ -344,79 +353,126 @@ private fun fittedTime(meridiem: String, tileWidth: Dp, target: Dp): TimeFit {
 /** The `wdth` that makes the meridiem as wide as the minutes, and the shift that squares them up. */
 private class MeridiemFit(val width: Float, val offsetX: Dp)
 
+private data class MeridiemCacheKey(
+    val meridiem: String,
+    val minutes: String,
+    val bucketCapDp: Int,
+    val weight: Int,
+    val densityBits: Int,
+)
+
+private const val MAX_MERIDIEM_CACHE = 256
+
+private val meridiemFitCache = object : LinkedHashMap<MeridiemCacheKey, MeridiemFit>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MeridiemCacheKey, MeridiemFit>?): Boolean =
+        size > MAX_MERIDIEM_CACHE
+}
+
 /**
  * Stretches `AM`/`PM` on the **width axis** until its ink is exactly as wide as the minutes above
  * it, then nudges it so the two are concentric.
  *
- * Only possible because the minutes are now tabular: their ink is one width for every time, so
- * there is a single target to solve against rather than sixty. Solved by bisection on `wdth`
- * because ink width is monotonic in the axis but not linear in it. Measured, `AM` runs 0.269 of
- * the hour's cap at `wdth` 100 and 0.498 at 151, so a straight interpolation between the ends
- * misses by several dp in the middle.
- *
- * `AM` and `PM` land on different axis values (about 130 and 140), and that is the point: matching
- * their *widths* is what makes them interchangeable in the tile, and no single axis value does that
- * for both. Both sit comfortably inside the font's 25–151 range, so nothing is clamped and no
- * horizontal scale is involved: these are real widths the typeface was drawn to hold.
+ * Solved ONLY at the tile's settled [settledHourCap] (never on intermediate width-morph frames)
+ * and memoized in a bounded process-wide LRU cache. Since `ClockFace.family` quantizes `wdth` to
+ * integers across `25..151` (126 values), 8 bisection steps already converge to < 0.5 units.
  */
 @Composable
 private fun rememberMeridiemFit(
     meridiem: String,
     minutes: String,
-    hourCap: Dp,
+    settledHourCap: Dp,
     weight: Int,
 ): MeridiemFit {
     val resolver = LocalFontFamilyResolver.current
     val density = LocalDensity.current
-    val bucketCap = ((hourCap.value / 2f).toInt() * 2f).coerceAtLeast(12f).dp
-    return remember(meridiem, minutes, bucketCap, weight, density) {
-        val minuteInk = inkBounds(
-            resolver, density, minutes,
-            ClockFace.numerals(
-                bucketCap * MINUTE_CAP_FRACTION, ClockFace.CONDENSED, weight,
-                tracking = ClockFace.CONDENSED_TRACKING,
-            ),
-        )
-        val cap = bucketCap * MERIDIEM_FRACTION
-        fun measure(w: Float) = inkBounds(
-            resolver, density, meridiem,
-            ClockFace.capitals(cap, w, tracking = ClockFace.CONDENSED_TRACKING),
-        )
+    val bucketCapDp = ((settledHourCap.value / 2f).toInt() * 2).coerceAtLeast(12)
+    val key = MeridiemCacheKey(
+        meridiem = meridiem,
+        minutes = minutes,
+        bucketCapDp = bucketCapDp,
+        weight = weight,
+        densityBits = density.density.toRawBits(),
+    )
+    return remember(key) {
+        synchronized(meridiemFitCache) { meridiemFitCache[key] } ?: run {
+            val bucketCap = bucketCapDp.dp
+            val minuteInk = inkBounds(
+                resolver, density, minutes,
+                ClockFace.numerals(
+                    bucketCap * MINUTE_CAP_FRACTION, ClockFace.CONDENSED, weight,
+                    tracking = ClockFace.CONDENSED_TRACKING,
+                ),
+            )
+            val cap = bucketCap * MERIDIEM_FRACTION
+            fun measure(w: Float) = inkBounds(
+                resolver, density, meridiem,
+                ClockFace.capitals(cap, w, tracking = ClockFace.CONDENSED_TRACKING),
+            )
 
-        var lo = ClockFace.CONDENSED
-        var hi = 151f
-        repeat(16) {
-            val mid = (lo + hi) / 2f
-            if (measure(mid).width < minuteInk.width) lo = mid else hi = mid
+            var lo = ClockFace.CONDENSED
+            var hi = 151f
+            repeat(8) {
+                val mid = (lo + hi) / 2f
+                if (measure(mid).width < minuteInk.width) lo = mid else hi = mid
+            }
+            val width = (lo + hi) / 2f
+            val fitted = measure(width)
+            val boxOffset = (fitted.advance - minuteInk.advance) / 2f
+            val minuteMid = minuteInk.left + minuteInk.width / 2f
+            val meridiemMid = fitted.left + fitted.width / 2f
+            val result = MeridiemFit(width, with(density) { (boxOffset + minuteMid - meridiemMid).toDp() })
+            synchronized(meridiemFitCache) { meridiemFitCache[key] = result }
+            result
         }
-        val width = (lo + hi) / 2f
-        val fitted = measure(width)
-        // Both are centred in the same column, so their *boxes* line up; the ink inside each does
-        // not, because a capital's bearings are nothing like a digit's. Concentric ink is what the
-        // eye reads as aligned.
-        //
-        // Two terms, and the second is easy to miss. Column width is `max(Wm, Wa)` and both boxes
-        // are centred in it, so their origins already differ by half the difference of their
-        // *advances* before any ink is considered. Leaving that out leaves the meridiem right of
-        // where it belongs by an amount that depends on the minutes' bearings: measured, 4.5 px
-        // under `15` but 8.0 px under `00`, because a tabular pair of zeros carries 64 units of
-        // bearing each side against `15`'s 33 and 71. It reads as "some times line up and some
-        // don't", which is exactly how it was reported.
-        val boxOffset = (fitted.advance - minuteInk.advance) / 2f
-        val minuteMid = minuteInk.left + minuteInk.width / 2f
-        val meridiemMid = fitted.left + fitted.width / 2f
-        MeridiemFit(width, with(density) { (boxOffset + minuteMid - meridiemMid).toDp() })
     }
 }
 
 /** Any size would do; widths are linear in the cap, so this only sets the measurement's precision. */
 private const val REFERENCE_CAP_DP = 120f
 
+/**
+ * Renders the tile's numerals once at [settledFit] (zero font/glyph churn during width animations)
+ * and smoothly scales them on the GPU to match the tile's live width in the layout phase.
+ * When the spring settles (`liveWidth == settledWidth`), `scale == 1f` for native pixel sharpness.
+ */
+@Composable
+private fun ScalingNumeralBlock(
+    settledWidth: Dp,
+    settledFit: TimeFit,
+    fitMetrics: GridFitMetrics,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val settledWidthPx = settledWidth.roundToPx().coerceAtLeast(1)
+        val placeable = measurables.first().measure(Constraints.fixedWidth(settledWidthPx))
+        val liveWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else settledWidthPx
+        val liveWidthDp = liveWidthPx.toDp()
+        val liveFit = fitMetrics.solve(liveWidthDp, tileInset(liveWidthDp))
+        val scale = (liveFit.cap.value / settledFit.cap.value).coerceIn(0.45f, 1.85f)
+        val reportedHeight = liveFit.cap.roundToPx().coerceAtLeast(1)
+        layout(liveWidthPx, reportedHeight) {
+            val x = (liveWidthPx - placeable.width) / 2
+            if (kotlin.math.abs(scale - 1f) < 0.002f) {
+                placeable.place(x, 0)
+            } else {
+                placeable.placeWithLayer(x, 0) {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AlarmTile(
     alarm: Alarm,
     order: List<DayOfWeek>,
     now: ZonedDateTime,
+    targetWidth: Dp,
+    fitMetrics: GridFitMetrics,
     highlighted: Boolean = false,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
@@ -467,26 +523,21 @@ private fun AlarmTile(
     val meridiem = if (alarm.time.hour < 12) "AM" else "PM"
     val minutesText = "%02d".format(alarm.time.minute)
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-    val tileWidth = if (wide) (maxWidth - GRID_GAP) / 2 else maxWidth
-    val inset = (tileWidth * 0.095f).coerceIn(12.dp, CONTENT_INSET_DP.dp)
-    // Sized to fill the tile's **width**, which is the only dimension the grid fixes. `06:40` and
-    // `11:22` are one width now that the figures are tabular, so this is one answer for the grid.
-    val fit = fittedTime(meridiem = meridiem, tileWidth = tileWidth, target = inset)
-    val hourCap = fit.cap
-    val meridiemFit = rememberMeridiemFit(meridiem, minutesText, hourCap, weight)
-    val timeToDays = (hourCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
-
-    val tileHeight = if (wide) inset * 2 + hourCap else inset * 2 + hourCap + timeToDays + SWITCH_ROW_VISIBLE_DP.dp
+    val settledTileWidth = if (wide) ((targetWidth - GRID_GAP) / 2f).coerceAtLeast(1.dp) else targetWidth
+    val inset = tileInset(settledTileWidth)
+    val settledFit = remember(fitMetrics, settledTileWidth, inset) {
+        fitMetrics.solve(settledTileWidth, inset)
+    }
+    val settledCap = settledFit.cap
+    val meridiemFit = rememberMeridiemFit(meridiem, minutesText, settledCap, weight)
+    val timeToDays = (settledCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
 
     Surface(
         color = container,
         shape = RoundedCornerShape(corner),
         border = if (highlightBorder.alpha > 0.01f) androidx.compose.foundation.BorderStroke(2.dp, highlightBorder) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = tileHeight)
-            .fillMaxHeight()
+        modifier = modifier
+            .fillMaxSize()
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(press)
             .combinedClickable(
@@ -509,56 +560,65 @@ private fun AlarmTile(
                 }
             },
     ) {
-            Box(Modifier.fillMaxSize()) {
-                DropdownMenu(menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
+        Box(Modifier.fillMaxSize()) {
+            DropdownMenu(menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
+                DropdownMenuItem(
+                    text = { Text("Delete") },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                    onClick = { menu = false; onDelete() },
+                )
+                if (armed) {
                     DropdownMenuItem(
-                        text = { Text("Delete") },
-                        leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                        onClick = { menu = false; onDelete() },
+                        text = { Text(if (skipping != null) "Don't skip" else "Skip next") },
+                        leadingIcon = { Icon(if (skipping != null) Icons.Outlined.Alarm else Icons.Outlined.AlarmOff, null) },
+                        onClick = {
+                            menu = false
+                            haptics.play(if (skipping != null) Haptic.ToggleOn else Haptic.ToggleOff)
+                            onSkip(skipping == null)
+                        },
                     )
-                    if (armed) {
-                        DropdownMenuItem(
-                            text = { Text(if (skipping != null) "Don't skip" else "Skip next") },
-                            leadingIcon = { Icon(if (skipping != null) Icons.Outlined.Alarm else Icons.Outlined.AlarmOff, null) },
-                            onClick = {
-                                menu = false
-                                haptics.play(if (skipping != null) Haptic.ToggleOn else Haptic.ToggleOff)
-                                onSkip(skipping == null)
-                            },
-                        )
-                    }
                 }
-                val numerals: @Composable (Modifier) -> Unit = { m ->
+            }
+            val numerals: @Composable (Modifier) -> Unit = { m ->
+                ScalingNumeralBlock(
+                    settledWidth = settledTileWidth,
+                    settledFit = settledFit,
+                    fitMetrics = fitMetrics,
+                    modifier = m,
+                ) {
                     Row(
                         // Centred on the **advance box**, plus one grid-wide ink trim, so every tile's
                         // block moves by the same amount.
-                        modifier = m.padding(start = fit.padStart.coerceAtLeast(0.dp), end = fit.padEnd.coerceAtLeast(0.dp)),
+                        modifier = Modifier.padding(
+                            start = settledFit.padStart.coerceAtLeast(0.dp),
+                            end = settledFit.padEnd.coerceAtLeast(0.dp),
+                        ),
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         Numerals(
                             text = "%02d".format(hour12),
-                            capHeight = hourCap,
+                            capHeight = settledCap,
                             color = ink,
                             width = ClockFace.CONDENSED,
                             weight = weight,
                             tracking = ClockFace.CONDENSED_TRACKING,
                         )
-                        Spacer(Modifier.width(hourCap * GAP_FRACTION))
+                        Spacer(Modifier.width(settledCap * GAP_FRACTION))
                         // minutes + gap + meridiem sum to the hour's cap, so AM lands on its baseline
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Numerals(
                                 text = minutesText,
-                                capHeight = hourCap * MINUTE_CAP_FRACTION,
+                                capHeight = settledCap * MINUTE_CAP_FRACTION,
                                 color = ink,
                                 width = ClockFace.CONDENSED,
                                 weight = weight,
                                 tracking = ClockFace.CONDENSED_TRACKING,
                             )
-                            Spacer(Modifier.height(hourCap * MERIDIEM_GAP_FRACTION))
+                            Spacer(Modifier.height(settledCap * MERIDIEM_GAP_FRACTION))
                             CapText(
                                 text = meridiem,
-                                capHeight = hourCap * MERIDIEM_FRACTION,
+                                capHeight = settledCap * MERIDIEM_FRACTION,
                                 color = ink,
                                 width = meridiemFit.width,
                                 tracking = ClockFace.CONDENSED_TRACKING,
@@ -567,101 +627,99 @@ private fun AlarmTile(
                         }
                     }
                 }
-                val toggle: @Composable (Modifier) -> Unit = { m ->
-                    Switch(
-                        checked = armed,
-                        onCheckedChange = { onToggle() },
-                        modifier = m,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = container,
-                            checkedTrackColor = ink,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = ink,
-                            uncheckedTrackColor = Color.Transparent,
-                            uncheckedBorderColor = ink,
-                        ),
-                    )
-                }
-                val dayStyle = MaterialTheme.typography.titleMediumEmphasized
-                if (wide) {
-                    // Corners, not a centred blob: clock top-left, switch top-right, days bottom-right
-                    // on the meridiem's line. The width goes to air, the words never truncate.
-                    Row(Modifier.fillMaxSize().padding(top = inset, bottom = inset, end = inset)) {
-                        numerals(Modifier.width(tileWidth))
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            toggle(Modifier.offset(y = -SWITCH_TOUCH_INSET_DP.dp))
-                            Column(horizontalAlignment = Alignment.End) {
-                                if (note != null) {
-                                    Text(
-                                        note,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = ink.copy(alpha = 0.8f),
-                                        maxLines = 2,
-                                        textAlign = TextAlign.End,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                }
-                                if (alarm.hasLetters()) {
-                                    DayLetters(alarm, order, ink)
-                                } else {
-                                    Text(alarm.dayWord(now), style = dayStyle, color = ink, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                } else {
+            }
+            val toggle: @Composable (Modifier) -> Unit = { m ->
+                Switch(
+                    checked = armed,
+                    onCheckedChange = { onToggle() },
+                    modifier = m,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = container,
+                        checkedTrackColor = ink,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = ink,
+                        uncheckedTrackColor = Color.Transparent,
+                        uncheckedBorderColor = ink,
+                    ),
+                )
+            }
+            val dayStyle = MaterialTheme.typography.titleMediumEmphasized
+            if (wide) {
+                // Corners, not a centred blob: clock top-left, switch top-right, days bottom-right
+                // on the meridiem's line. The width goes to air, the words never truncate.
+                Row(Modifier.fillMaxSize().padding(top = inset, bottom = inset, end = inset)) {
+                    numerals(Modifier.width(settledTileWidth))
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = inset, bottom = (inset - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(6.dp)),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        numerals(Modifier.fillMaxWidth())
-                        Column(Modifier.fillMaxWidth()) {
-                            Spacer(Modifier.height(timeToDays))
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                if (alarm.hasLetters()) {
-                                    BoxWithConstraints(Modifier.weight(1f).padding(end = 8.dp)) {
-                                        DayLetters(
-                                            alarm = alarm,
-                                            order = order,
-                                            ink = ink,
-                                            targetWidth = minOf(DAY_BLOCK_DP.dp, maxWidth),
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        alarm.dayWord(now),
-                                        style = dayStyle,
-                                        color = ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = dayStyle.fontSize),
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    )
-                                }
-                                toggle(Modifier)
-                            }
+                        toggle(Modifier.offset(y = -SWITCH_TOUCH_INSET_DP.dp))
+                        Column(horizontalAlignment = Alignment.End) {
                             if (note != null) {
                                 Text(
                                     note,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = ink.copy(alpha = 0.8f),
+                                    maxLines = 2,
+                                    textAlign = TextAlign.End,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            if (alarm.hasLetters()) {
+                                DayLetters(alarm, order, ink)
+                            } else {
+                                Text(alarm.dayWord(now), style = dayStyle, color = ink, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = inset, bottom = (inset - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(6.dp)),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    numerals(Modifier.fillMaxWidth())
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(timeToDays.coerceAtMost(8.dp)))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            if (alarm.hasLetters()) {
+                                DayLetters(
+                                    alarm = alarm,
+                                    order = order,
+                                    ink = ink,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                            } else {
+                                Text(
+                                    alarm.dayWord(now),
+                                    style = dayStyle,
+                                    color = ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
+                                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = dayStyle.fontSize),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                             }
+                            toggle(Modifier)
+                        }
+                        if (note != null) {
+                            Text(
+                                note,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ink.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
+                            )
                         }
                     }
                 }
@@ -675,14 +733,42 @@ private fun DayLetters(
     alarm: Alarm,
     order: List<DayOfWeek>,
     ink: Color,
+    modifier: Modifier = Modifier,
     targetWidth: Dp = DAY_BLOCK_DP.dp,
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val bold = ClockFace.capitals(DAY_CAP_DP.dp, ClockFace.CONDENSED, weight = DAY_WEIGHT_ON)
-    val light = ClockFace.capitals(DAY_CAP_DP.dp, ClockFace.CONDENSED, weight = DAY_WEIGHT_OFF)
+    val bold = remember { ClockFace.capitals(DAY_CAP_DP.dp, ClockFace.CONDENSED, weight = DAY_WEIGHT_ON) }
+    val light = remember { ClockFace.capitals(DAY_CAP_DP.dp, ClockFace.CONDENSED, weight = DAY_WEIGHT_OFF) }
 
-    val text = remember(alarm.days, alarm.isOneShot, order, ink, bold, light) {
+    // Tracking in em, so it rides the type size the way the rest of the face's tracking does.
+    val style = remember(bold, density.fontScale) {
+        bold.copy(
+            fontSize = (bold.fontSize.value / density.fontScale).sp,
+            letterSpacing = (DAY_TRACKING_DP / bold.fontSize.value).em,
+        )
+    }
+
+    // Colorless AnnotatedString for measurement so animating `ink` never invalidates `measurer.measure`.
+    val measureText = remember(alarm.days, alarm.isOneShot, order, bold, light) {
+        buildAnnotatedString {
+            order.forEach { day ->
+                val on = !alarm.isOneShot && day in alarm.days
+                withStyle(
+                    SpanStyle(
+                        fontFamily = (if (on) bold else light).fontFamily,
+                        fontWeight = if (on) bold.fontWeight else light.fontWeight,
+                        fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.None,
+                    ),
+                ) {
+                    append(day.name.take(1))
+                }
+            }
+        }
+    }
+    val measuredLayout = remember(measureText, style) { measurer.measure(measureText, style) }
+
+    val coloredText = remember(alarm.days, alarm.isOneShot, order, ink, bold, light) {
         buildAnnotatedString {
             order.forEach { day ->
                 val on = !alarm.isOneShot && day in alarm.days
@@ -693,7 +779,7 @@ private fun DayLetters(
                         fontWeight = if (on) bold.fontWeight else light.fontWeight,
                         fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.None,
                         color = if (on) ink else ink.copy(alpha = 0.30f),
-                    )
+                    ),
                 ) {
                     append(day.name.take(1))
                 }
@@ -701,17 +787,15 @@ private fun DayLetters(
         }
     }
 
-    // Tracking in em, so it rides the type size the way the rest of the face's tracking does.
-    val style = bold.copy(
-        fontSize = with(density) { (bold.fontSize.value / fontScale).sp },
-        letterSpacing = (DAY_TRACKING_DP / bold.fontSize.value).em,
+    StretchedCapsFit(
+        text = coloredText,
+        style = style,
+        capHeight = DAY_CAP_DP.dp,
+        maxTargetWidth = targetWidth,
+        firstBaselinePx = measuredLayout.firstBaseline,
+        measuredWidthPx = measuredLayout.size.width.coerceAtLeast(1),
+        modifier = modifier,
     )
-    val scaleX = with(density) {
-        val measured = measurer.measure(text, style).size.width.coerceAtLeast(1)
-        targetWidth.toPx() / measured
-    }
-
-    StretchedCaps(text = text, style = style, capHeight = DAY_CAP_DP.dp, scaleX = scaleX)
 }
 
 /** Weight is the state, the same way it is on the numerals above. Not a second colour ramp. */
@@ -761,7 +845,7 @@ internal fun computeStaggeredFirstFraction(
 }
 
 /** Alarms in time order, paired into 2-column smart rows (with an odd trailing alarm spanning full width). */
-private fun pairUp(alarms: List<Alarm>, now: ZonedDateTime): List<AlarmRow> =
+private fun pairUp(alarms: List<Alarm>): List<AlarmRow> =
     alarms.chunked(2).map(::AlarmRow)
 
 /** The days in a word, for a tile that doesn't spell them out: "Every day", "Tomorrow". */
@@ -772,46 +856,80 @@ private fun Alarm.dayWord(now: ZonedDateTime): String = when {
 }
 
 /**
- * Lays a row's tiles out using live spring-animated staggered widths, all as tall as the tallest:
- * toggling an alarm glides the column split cleanly on the theme's expressive spatial spring.
+ * Single-pass, zero-subcomposition row layout for 1 or 2 alarm tiles.
+ *
+ * Reads the animated split fraction exclusively inside the `Layout` measure block so toggling an
+ * alarm never recomposes `TileRow`, sibling `AlarmTile`s, or any `TextMeasurer` / font lookup
+ * during the spring glide.
  */
 @Composable
 private fun TileRow(
     row: AlarmRow,
     now: ZonedDateTime,
+    rowWidth: Dp,
+    fitMetrics: GridFitMetrics,
+    noteLineHeight: Dp,
     modifier: Modifier,
-    tile: @Composable (Alarm, Boolean) -> Unit,
+    tile: @Composable (Alarm, Boolean, Dp) -> Unit,
 ) {
     val wide = row.alarms.size == 1
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val roomDp = (maxWidth - GRID_GAP * (row.alarms.size - 1)).value
-        val targetFirst = if (row.alarms.size == 2) {
-            computeStaggeredFirstFraction(row.alarms[0], row.alarms[1], now, roomDp)
+    val roomDp = (rowWidth - GRID_GAP * (row.alarms.size - 1)).coerceAtLeast(1.dp)
+    val targetFirst = if (row.alarms.size == 2) {
+        computeStaggeredFirstFraction(row.alarms[0], row.alarms[1], now, roomDp.value)
+    } else {
+        1f
+    }
+    val targetWidths = remember(row.alarms.size, roomDp, targetFirst) {
+        if (row.alarms.size == 2) {
+            val w0 = roomDp * targetFirst
+            listOf(w0, (roomDp - w0).coerceAtLeast(1.dp))
         } else {
-            1f
+            listOf(roomDp)
         }
-        val firstFraction by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetFirst,
-            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-            label = "rowStagger",
-        )
-        SubcomposeLayout(Modifier.fillMaxWidth()) { c ->
-            val gap = GRID_GAP.roundToPx()
-            val room = c.maxWidth - gap * (row.alarms.size - 1)
-            val widths = if (row.alarms.size == 2) {
-                val w0 = (room * firstFraction).toInt().coerceIn(1, (room - 1).coerceAtLeast(1))
-                listOf(w0, room - w0)
-            } else {
-                listOf(room)
+    }
+    val firstFractionState: State<Float> = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetFirst,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "rowStagger",
+    )
+    val hasNotes = remember(row.alarms, now) { row.alarms.map { it.note(now) != null } }
+
+    Layout(
+        content = {
+            row.alarms.forEachIndexed { idx, alarm ->
+                tile(alarm, wide, targetWidths[idx])
             }
-            val natural = subcompose("probe") { row.alarms.forEach { tile(it, wide) } }
-                .mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i])).height }
-            val h = natural.max()
-            val placed = subcompose("tiles") { row.alarms.forEach { tile(it, wide) } }
-                .mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], h)) }
-            layout(c.maxWidth, h) {
-                var x = 0
-                placed.forEachIndexed { i, p -> p.place(x, 0); x += widths[i] + gap }
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val gapPx = GRID_GAP.roundToPx()
+        val roomPx = (constraints.maxWidth - gapPx * (measurables.size - 1)).coerceAtLeast(1)
+        val fraction = firstFractionState.value
+        val widthsPx = if (measurables.size == 2) {
+            val w0 = (roomPx * fraction).toInt().coerceIn(1, (roomPx - 1).coerceAtLeast(1))
+            listOf(w0, roomPx - w0)
+        } else {
+            listOf(roomPx)
+        }
+        var maxHeightPx = 1
+        for (i in widthsPx.indices) {
+            val tileH = computeTileHeight(
+                tileWidth = widthsPx[i].toDp(),
+                wide = wide,
+                hasNote = hasNotes.getOrElse(i) { false },
+                noteLineHeight = noteLineHeight,
+                metrics = fitMetrics,
+            ).roundToPx()
+            if (tileH > maxHeightPx) maxHeightPx = tileH
+        }
+        val placeables = measurables.mapIndexed { i, measurable ->
+            measurable.measure(Constraints.fixed(widthsPx[i], maxHeightPx))
+        }
+        layout(constraints.maxWidth, maxHeightPx) {
+            var x = 0
+            placeables.forEachIndexed { i, p ->
+                p.place(x, 0)
+                x += widthsPx[i] + gapPx
             }
         }
     }
