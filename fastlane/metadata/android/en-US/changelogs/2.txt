@@ -1,0 +1,4 @@
+What's new in 0.1.1:
+• Much smoother alarm tile toggling & staggered width morphing (single-pass layout, GPU-scaled numerals, and cached typography metrics)
+• Updated Samay launcher icon with crisp 4:00 clock hands and dedicated Material You monochrome icon
+• Tighter text fit across Stacked Cookie, Next Alarm, Timer, and Horizon widgets
