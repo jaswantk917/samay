@@ -1,5 +1,6 @@
 # Samay — Google Play Store Listing (`io.github.jaswantk917.samay`)
 
+- **Play Console App ID:** `4973353234552844742` (Developer ID `7232934454066293659`, https://play.google.com/console/u/0/developers/7232934454066293659/app/4973353234552844742/app-dashboard)
 - **App name (29/30 chars):** `Samay: Clock, Alarms & Timers`
 - **Short description (76/80 chars):** `Material 3 Expressive clock, alarms & timers. Ad-free, offline, open source.`
 - **Category:** Tools
@@ -57,11 +58,12 @@ Google Play's Developer API cannot create a brand-new app entry — the first en
    ```
    Output: `app/build/outputs/bundle/release/app-release.aab`
 
-2. **Create the app once in Google Play Console:**
+2. **Create the app once in Google Play Console (completed — App ID `4973353234552844742`):**
    - Package name: `io.github.jaswantk917.samay`
+   - Play Console App ID: `4973353234552844742`
    - Free · App · Category: Tools · No ads
    - Privacy policy URL: `https://jaswantk917.github.io/samay/privacy.html`
-   - Upload `app/build/outputs/bundle/release/app-release.aab` once to Internal Testing or Production.
+   - Upload `app/build/outputs/bundle/release/app-release.aab` once to Internal Testing or Production (initial `0.1.0 (1)` bundle uploaded and saved as draft).
 
 3. **Push all metadata, screenshots, icon, feature graphic, and all future `.aab` updates via `fastlane supply`:**
    ```bash
