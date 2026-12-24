@@ -39,4 +39,18 @@
             </gradient>
         </aapt:attr>
     </path>
+
+    <!-- Hour hand (4:00, soft ice blue echoing the back disc) -->
+    <path
+        android:pathData="M53.82,51.66 L62.45,56.64"
+        android:strokeWidth="4.43"
+        android:strokeColor="#C9E2FF"
+        android:strokeLineCap="round" />
+
+    <!-- Minute hand (12:00, crisp white) -->
+    <path
+        android:pathData="M53.82,51.66 L53.82,36.60"
+        android:strokeWidth="3.54"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
 </vector>

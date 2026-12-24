@@ -58,13 +58,26 @@ def lerp_rgb(c0: tuple[int, int, int], c1: tuple[int, int, int], t: float) -> tu
     return tuple(int(round(c0[i] + (c1[i] - c0[i]) * t)) for i in range(3))
 
 
+def _draw_capsule(draw: ImageDraw.ImageDraw, x0: float, y0: float, x1: float, y1: float, width: float, fill: tuple[int, int, int, int]) -> None:
+    r = width / 2.0
+    dx, dy = x1 - x0, y1 - y0
+    length = math.hypot(dx, dy)
+    if length > 0:
+        nx, ny = -dy / length * r, dx / length * r
+        draw.polygon([(x0 + nx, y0 + ny), (x1 + nx, y1 + ny), (x1 - nx, y1 - ny), (x0 - nx, y0 - ny)], fill=fill)
+    draw.ellipse([x0 - r, y0 - r, x0 + r, y0 + r], fill=fill)
+    draw.ellipse([x1 - r, y1 - r, x1 + r, y1 + r], fill=fill)
+
+
 def render_app_icon_rgba(size: int, bg_rgb: tuple[int, int, int] = WHITE, rounded_radius: int = 0) -> Image.Image:
     """
     Exact supersampled render of Samay's launcher icon geometry (ic_launcher_foreground.xml):
       source 200x200 frame (maps 1:1 to 72dp visible icon viewport):
-        back disc:  center (99.0, 109.0), r 59.0, flat #BBE2FE
-        front disc: center (99.5, 93.5),  r 61.5, vertical linear gradient #3186FF -> #949DFF
-                    clamped from y=58 to y=152.
+        back disc:   center (99.0, 109.0), r 59.0, flat #BBE2FE
+        front disc:  center (99.5, 93.5),  r 61.5, vertical linear gradient #3186FF -> #949DFF
+                     clamped from y=58 to y=152
+        hour hand:   4:00 (+30 deg), len 0.45*r, width 0.20*r, #C9E2FF
+        minute hand: 12:00 (-90 deg), len 0.68*r, width 0.16*r, #FFFFFF
     """
     ss = 4
     s = size * ss
@@ -95,6 +108,13 @@ def render_app_icon_rgba(size: int, bg_rgb: tuple[int, int, int] = WHITE, rounde
     mdraw = ImageDraw.Draw(mask)
     mdraw.ellipse([fx - fr, fy - fr, fx + fr, fy + fr], fill=255)
     canvas.paste(grad, (0, 0), mask)
+
+    # Crisp 4:00 clock hands centered on the front disc
+    hdraw = ImageDraw.Draw(canvas)
+    hr = math.radians(30.0)
+    _draw_capsule(hdraw, fx, fy, fx + math.cos(hr) * fr * 0.45, fy + math.sin(hr) * fr * 0.45, fr * 0.20, (0xC9, 0xE2, 0xFF, 255))
+    mr = math.radians(-90.0)
+    _draw_capsule(hdraw, fx, fy, fx + math.cos(mr) * fr * 0.68, fy + math.sin(mr) * fr * 0.68, fr * 0.16, (0xFF, 0xFF, 0xFF, 255))
 
     if rounded_radius > 0:
         clip = Image.new("L", (s, s), 0)
