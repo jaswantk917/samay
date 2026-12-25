@@ -172,6 +172,15 @@ class ClockStore(private val context: Context) {
         readBootMirrorAlarms(context)
     }
 
+    suspend fun citiesSafe(): List<WorldCity> =
+        if (isUserUnlocked(context)) cities.first() else emptyList()
+
+    suspend fun stopwatchSafe(): Stopwatch =
+        if (isUserUnlocked(context)) stopwatch.first() else Stopwatch()
+
+    suspend fun timerHistorySafe(): List<TimerRun> =
+        if (isUserUnlocked(context)) timerHistory.first() else emptyList()
+
     suspend fun putAlarmsSafe(list: List<Alarm>) {
         val json = encodeAlarms(list)
         mirrorAlarmsToDeviceProtected(context, json)

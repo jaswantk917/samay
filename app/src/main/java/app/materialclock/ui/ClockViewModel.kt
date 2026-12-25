@@ -208,11 +208,15 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addCity(city: WorldCity) = viewModelScope.launch {
         val current = store.cities.first()
-        if (current.none { it.zone == city.zone }) store.putCities(current + city)
+        if (current.none { it.zone == city.zone }) {
+            store.putCities(current + city)
+            ClockSurfaces.onCitiesChanged(ctx)
+        }
     }
 
     fun removeCity(zone: ZoneId) = viewModelScope.launch {
         store.putCities(store.cities.first().filterNot { it.zone == zone })
+        ClockSurfaces.onCitiesChanged(ctx)
     }
 
     /* ── Timers ─────────────────────────────────────────────────────────────────────────────── */
@@ -355,6 +359,7 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         }
         store.putStopwatch(next)
         Notifications.showStopwatch(ctx, next)
+        ClockSurfaces.onStopwatchChanged(ctx)
     }
 
     fun lap() = viewModelScope.launch {
@@ -366,11 +371,13 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         val next = sw.copy(laps = listOf(Lap(sw.laps.size + 1, total.minus(previous), total)) + sw.laps)
         store.putStopwatch(next)
         Notifications.showStopwatch(ctx, next)
+        ClockSurfaces.onStopwatchChanged(ctx)
     }
 
     fun resetStopwatch() = viewModelScope.launch {
         store.putStopwatch(Stopwatch())
         Notifications.hideStopwatch(ctx)
+        ClockSurfaces.onStopwatchChanged(ctx)
     }
 
     /** Seeds a brand-new alarm for the editor: the given [time], or the next round hour. */

@@ -319,4 +319,67 @@ class SamayFeaturesTest {
         val armedFocus = app.materialclock.ui.screens.computeStaggeredFirstFraction(compactOn, lightPeerOff, now, roomDp = 368f)
         assertTrue(armedFocus > 0.52f)
     }
+
+    @Test
+    fun dayProgressSnapshotComputesPhasesAndRemainingTime() {
+        val morning = app.materialclock.widget.DayProgressWidgetProvider.computeDaySnapshot(LocalTime.of(8, 0))
+        assertEquals(33, morning.percent)
+        assertEquals("Morning", morning.phase)
+        assertEquals(true, morning.isDaylight)
+        assertEquals("16h left", morning.remainingLabel)
+
+        val golden = app.materialclock.widget.DayProgressWidgetProvider.computeDaySnapshot(LocalTime.of(17, 30))
+        assertEquals("Golden hour", golden.phase)
+        assertEquals("6h 30m left", golden.remainingLabel)
+
+        val lateNight = app.materialclock.widget.DayProgressWidgetProvider.computeDaySnapshot(LocalTime.of(23, 45))
+        assertEquals("Night", lateNight.phase)
+        assertEquals(false, lateNight.isDaylight)
+        assertEquals("15m left", lateNight.remainingLabel)
+    }
+
+    @Test
+    fun worldClockWidgetFallsBackToThreeCuratedCitiesAndCapsSaved() {
+        val defaults = app.materialclock.widget.WorldClockWidgetProvider.resolveWidgetCities(emptyList())
+        assertEquals(listOf("London", "Tokyo", "San Francisco"), defaults.map { it.city })
+
+        val custom = listOf(
+            WorldCity(ZoneId.of("Europe/Paris"), "Paris", "France"),
+            WorldCity(ZoneId.of("Asia/Singapore"), "Singapore", "Singapore"),
+            WorldCity(ZoneId.of("Australia/Sydney"), "Sydney", "Australia"),
+            WorldCity(ZoneId.of("America/New_York"), "New York", "United States"),
+        )
+        val resolved = app.materialclock.widget.WorldClockWidgetProvider.resolveWidgetCities(custom, limit = 3)
+        assertEquals(listOf("Paris", "Singapore", "Sydney"), resolved.map { it.city })
+        val narrow = app.materialclock.widget.WorldClockWidgetProvider.resolveWidgetCities(custom, limit = 2)
+        assertEquals(listOf("Paris", "Singapore"), narrow.map { it.city })
+    }
+
+    @Test
+    fun timerWidgetPromotesFrequentLearnedDurationsWithDefaultFallback() {
+        val nowMs = 1_800_000_000_000L
+        val (basePresets, basePersonalized) = app.materialclock.widget.TimerWidgetProvider.resolveQuickPresets(emptyList(), nowMs)
+        assertEquals(listOf(60, 300, 600), basePresets)
+        assertEquals(false, basePersonalized)
+
+        val runs = listOf(
+            TimerRun(240, nowMs - 3_000L),
+            TimerRun(240, nowMs - 2_000L),
+            TimerRun(240, nowMs - 1_000L),
+        )
+        val (smartPresets, smartPersonalized) = app.materialclock.widget.TimerWidgetProvider.resolveQuickPresets(runs, nowMs)
+        assertEquals(listOf(240, 60, 300), smartPresets)
+        assertEquals(true, smartPersonalized)
+    }
+
+    @Test
+    fun widgetCatalogAndAnalogPresetsStayCompleteAndUnique() {
+        assertEquals(11, app.materialclock.widget.WidgetKind.entries.size)
+        assertEquals(11, app.materialclock.data.WidgetPreset.entries.size)
+        assertEquals(
+            app.materialclock.data.WidgetPreset.entries.size,
+            app.materialclock.data.WidgetPreset.entries.map { it.config }.toSet().size,
+        )
+    }
 }
+

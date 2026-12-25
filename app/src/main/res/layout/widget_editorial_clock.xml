@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="6dp">
+
+    <!-- Giant floating duotone Swiss poster time -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextClock
+            android:id="@+id/ed_hour"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:format12Hour="hh"
+            android:format24Hour="HH"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.04"
+            android:shadowColor="#55000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="8"
+            android:textSize="64dp"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/ed_colon"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="2dp"
+            android:text=":"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:shadowColor="#40000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="6"
+            android:textSize="52dp"
+            android:maxLines="1" />
+
+        <TextClock
+            android:id="@+id/ed_minute"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:format12Hour="mm"
+            android:format24Hour="mm"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.04"
+            android:shadowColor="#55000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="8"
+            android:textSize="64dp"
+            android:maxLines="1" />
+    </LinearLayout>
+
+    <!-- Sleek floating tonal glass pill -->
+    <FrameLayout
+        android:layout_width="wrap_content"
+        android:layout_height="26dp"
+        android:layout_marginTop="4dp">
+
+        <ImageView
+            android:id="@+id/ed_pill_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/widget_pill_bg"
+            android:scaleType="fitXY"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="13dp">
+
+            <TextClock
+                android:id="@+id/ed_date"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="EEE, MMM d"
+                android:format24Hour="EEE, MMM d"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:textSize="11.5dp"
+                android:maxLines="1" />
+
+            <TextClock
+                android:id="@+id/ed_ampm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:format12Hour="a"
+                android:format24Hour=""
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:textSize="11.5dp"
+                android:maxLines="1" />
+
+            <TextView
+                android:id="@+id/ed_alarm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:textSize="11.5dp"
+                android:maxLines="1"
+                android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

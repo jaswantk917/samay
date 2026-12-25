@@ -1,0 +1,318 @@
+package app.materialclock.widget
+
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.View
+import android.widget.RemoteViews
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.toArgb
+import app.materialclock.R
+import app.materialclock.alarm.ClockActionReceiver
+import app.materialclock.alarm.Notifications
+import app.materialclock.core.Lap
+import app.materialclock.core.Stopwatch
+import app.materialclock.core.clockFormat
+import app.materialclock.data.ClockSettings
+import app.materialclock.data.ClockStore
+import app.materialclock.widget.WidgetRenderUtils.blendArgb
+import app.materialclock.widget.WidgetRenderUtils.capBitmapSize
+import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
+import app.materialclock.widget.WidgetRenderUtils.withAlpha
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.Duration
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Interactive Precision Stopwatch widget (`3 × 2`).
+ *
+ * Delegates live counting-up to Android's zero-wakeup `Chronometer` when running, shows frozen
+ * elapsed time when paused/idle, surfaces the latest lap badge, and provides one-tap Start/Pause,
+ * Lap, and Reset pills synced two-way with Samay's Stopwatch tab and Live Update notification.
+ */
+class StopwatchWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        background(context) { updateIds(context.applicationContext, manager, ids) }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            -> refreshAll(context)
+        }
+    }
+
+    private fun background(context: Context, work: suspend () -> Unit) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                work()
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        fun component(context: Context) = ComponentName(context, StopwatchWidgetProvider::class.java)
+
+        fun refreshAll(context: Context) {
+            val app = context.applicationContext
+            val manager = AppWidgetManager.getInstance(app)
+            val ids = manager.getAppWidgetIds(component(app))
+            if (ids.isEmpty()) return
+            CoroutineScope(Dispatchers.Default).launch {
+                updateIds(app, manager, ids)
+            }
+        }
+
+        fun previewViews(context: Context, settings: ClockSettings): RemoteViews {
+            val sample = Stopwatch(
+                running = false,
+                accumulated = Duration.ofSeconds(84),
+                laps = listOf(
+                    Lap(2, Duration.ofSeconds(36), Duration.ofSeconds(84)),
+                    Lap(1, Duration.ofSeconds(48), Duration.ofSeconds(48)),
+                ),
+            )
+            val d = context.resources.displayMetrics.density
+            return renderOne(
+                context = context,
+                settings = settings,
+                sw = sample,
+                rawW = (240 * d).roundToInt(),
+                rawH = (142 * d).roundToInt(),
+                wDp = 240f,
+                hDp = 142f,
+            )
+        }
+
+        suspend fun publishPreview(context: Context, force: Boolean = false) {
+            val store = ClockStore(context)
+            WidgetRenderUtils.publishDynamicPreview(context, component(context), force) {
+                previewViews(context, store.settingsSafe())
+            }
+        }
+
+        private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
+            val store = ClockStore(context)
+            val settings = store.settingsSafe()
+            val sw = store.stopwatchSafe()
+            ids.forEach { id ->
+                val options = manager.getAppWidgetOptions(id)
+                val views = WidgetRenderUtils.buildResponsive(context, options, 224, 140) { wPx, hPx, wDp, hDp ->
+                    renderOne(context, settings, sw, wPx, hPx, wDp, hDp)
+                }
+                manager.updateAppWidget(id, views)
+            }
+        }
+
+        private fun renderOne(
+            context: Context,
+            settings: ClockSettings,
+            sw: Stopwatch,
+            rawW: Int,
+            rawH: Int,
+            wDp: Float,
+            hDp: Float,
+        ): RemoteViews {
+            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
+            val backdrop = renderChronoBackdrop(scheme, sw.running, w, h, dp)
+
+            val views = RemoteViews(context.packageName, R.layout.widget_stopwatch)
+            views.setImageViewIcon(R.id.sw_bg, backdrop.toLosslessIcon())
+            views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_STOPWATCH))
+
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val elapsed = sw.elapsed(nowElapsed)
+            val hasProgress = elapsed > Duration.ZERO || sw.laps.isNotEmpty()
+
+            val primaryInk = if (sw.running) scheme.onPrimaryContainer.toArgb() else scheme.onSurface.toArgb()
+            val subInk = if (sw.running) {
+                withAlpha(scheme.onPrimaryContainer.toArgb(), 0.78f)
+            } else {
+                scheme.onSurfaceVariant.toArgb()
+            }
+
+            val heroDp = minOf(wDp * 0.175f, hDp * 0.26f).coerceIn(22f, 36f)
+            val titleDp = (hDp * 0.088f).coerceIn(10.5f, 13f)
+
+            views.setInt(R.id.sw_icon, "setColorFilter", if (sw.running) primaryInk else subInk)
+            views.setTextColor(R.id.sw_title, subInk)
+            views.setTextViewTextSize(R.id.sw_title, TypedValue.COMPLEX_UNIT_DIP, titleDp)
+            views.setTextViewText(R.id.sw_title, if (sw.running) "Running" else if (hasProgress) "Paused" else "Stopwatch")
+
+            views.setTextViewTextSize(R.id.sw_chrono, TypedValue.COMPLEX_UNIT_DIP, heroDp)
+            views.setTextViewTextSize(R.id.sw_static, TypedValue.COMPLEX_UNIT_DIP, heroDp)
+
+            if (sw.running) {
+                views.setViewVisibility(R.id.sw_chrono, View.VISIBLE)
+                views.setViewVisibility(R.id.sw_static, View.GONE)
+                views.setTextColor(R.id.sw_chrono, primaryInk)
+                val base = nowElapsed - elapsed.toMillis().coerceAtLeast(0L)
+                views.setChronometerCountDown(R.id.sw_chrono, false)
+                views.setChronometer(R.id.sw_chrono, base, null, true)
+            } else {
+                views.setViewVisibility(R.id.sw_chrono, View.GONE)
+                views.setViewVisibility(R.id.sw_static, View.VISIBLE)
+                views.setChronometer(R.id.sw_chrono, nowElapsed, null, false)
+                views.setTextColor(R.id.sw_static, primaryInk)
+                views.setTextViewText(R.id.sw_static, elapsed.clockFormat())
+            }
+
+            // Latest lap pill in header when laps have been recorded.
+            val latestLap = sw.laps.firstOrNull()
+            if (latestLap != null) {
+                views.setViewVisibility(R.id.sw_lap_pill, View.VISIBLE)
+                views.setInt(R.id.sw_lap_pill_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
+                views.setTextColor(R.id.sw_lap_pill_text, scheme.onTertiaryContainer.toArgb())
+                views.setTextViewText(R.id.sw_lap_pill_text, "L${latestLap.index} · ${latestLap.split.clockFormat()}")
+            } else {
+                views.setViewVisibility(R.id.sw_lap_pill, View.GONE)
+            }
+
+            // Primary Start/Pause button — inverted onPrimaryContainer guarantees AAA contrast in Light & Dark.
+            val startFill = if (sw.running) scheme.onPrimaryContainer.toArgb() else scheme.primaryContainer.toArgb()
+            val startInk = if (sw.running) scheme.primaryContainer.toArgb() else scheme.onPrimaryContainer.toArgb()
+            views.setInt(R.id.sw_btn_toggle_bg, "setColorFilter", startFill)
+            views.setTextColor(R.id.sw_btn_toggle_label, startInk)
+            views.setTextViewText(R.id.sw_btn_toggle_label, if (sw.running) "Pause" else if (hasProgress) "Resume" else "Start")
+            views.setOnClickPendingIntent(
+                R.id.sw_btn_toggle,
+                Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_TOGGLE, 801),
+            )
+
+            // Secondary action: Lap while running, Reset when paused with elapsed time.
+            when {
+                sw.running -> {
+                    views.setViewVisibility(R.id.sw_btn_secondary, View.VISIBLE)
+                    views.setInt(R.id.sw_btn_secondary_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
+                    views.setTextColor(R.id.sw_btn_secondary_label, scheme.onTertiaryContainer.toArgb())
+                    views.setTextViewText(R.id.sw_btn_secondary_label, "Lap")
+                    views.setOnClickPendingIntent(
+                        R.id.sw_btn_secondary,
+                        Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_LAP, 802),
+                    )
+                }
+                hasProgress -> {
+                    views.setViewVisibility(R.id.sw_btn_secondary, View.VISIBLE)
+                    views.setInt(R.id.sw_btn_secondary_bg, "setColorFilter", scheme.secondaryContainer.toArgb())
+                    views.setTextColor(R.id.sw_btn_secondary_label, scheme.onSecondaryContainer.toArgb())
+                    views.setTextViewText(R.id.sw_btn_secondary_label, "Reset")
+                    views.setOnClickPendingIntent(
+                        R.id.sw_btn_secondary,
+                        Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_RESET, 803),
+                    )
+                }
+                else -> {
+                    views.setViewVisibility(R.id.sw_btn_secondary, View.GONE)
+                }
+            }
+
+            return views
+        }
+
+        internal fun renderChronoBackdrop(
+            scheme: ColorScheme,
+            running: Boolean,
+            w: Int,
+            h: Int,
+            dp: Float,
+        ): Bitmap {
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val wf = w.toFloat()
+            val hf = h.toFloat()
+            val corner = 26f * dp
+            val cardRect = RectF(0f, 0f, wf, hf)
+            val clip = Path().apply { addRoundRect(cardRect, corner, corner, Path.Direction.CW) }
+
+            canvas.save()
+            canvas.clipPath(clip)
+
+            val base = if (running) scheme.primaryContainer.toArgb() else scheme.surfaceContainerHigh.toArgb()
+            val sheen = blendArgb(base, scheme.surface.toArgb(), 0.12f)
+            val depth = blendArgb(base, if (running) scheme.primary.toArgb() else scheme.secondaryContainer.toArgb(), 0.10f)
+            canvas.drawRect(
+                cardRect,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(0f, 0f, wf, hf, sheen, depth, Shader.TileMode.CLAMP)
+                },
+            )
+
+            // Precision motorsport chronograph tick dial arc etched in the right corner.
+            val dialCx = wf - 14f * dp
+            val dialCy = hf * 0.44f
+            val rOuter = minOf(wf, hf) * 0.44f
+            val rInner = rOuter - 7f * dp
+            val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeCap = Paint.Cap.ROUND
+            }
+            for (i in 0 until 24) {
+                val rad = (i * 15.0) * PI / 180.0
+                val major = i % 6 == 0
+                tickPaint.strokeWidth = (if (major) 2.0f else 1.2f) * dp
+                tickPaint.color = withAlpha(
+                    if (major && running) scheme.tertiary.toArgb() else scheme.primary.toArgb(),
+                    if (major) 0.34f else 0.16f,
+                )
+                val ri = if (major) rInner - 3.5f * dp else rInner
+                canvas.drawLine(
+                    dialCx + (ri * cos(rad)).toFloat(),
+                    dialCy + (ri * sin(rad)).toFloat(),
+                    dialCx + (rOuter * cos(rad)).toFloat(),
+                    dialCy + (rOuter * sin(rad)).toFloat(),
+                    tickPaint,
+                )
+            }
+
+            canvas.restore()
+
+            val inset = 0.75f * dp
+            canvas.drawRoundRect(
+                RectF(inset, inset, wf - inset, hf - inset),
+                corner - inset, corner - inset,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.1f * dp
+                    color = withAlpha(
+                        if (running) scheme.primary.toArgb() else scheme.outlineVariant.toArgb(),
+                        if (running) 0.28f else 0.34f,
+                    )
+                },
+            )
+            return bitmap
+        }
+    }
+}

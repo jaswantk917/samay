@@ -1,15 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Samay</string>
-    <string name="widget_description">An analog clock you can shape</string>
-    <string name="widget_stacked_label">Stacked clock</string>
-    <string name="widget_stacked_description">Bold stacked digital clock in a scalloped shape</string>
+    <string name="widget_description">Sculpted analog clock with 11 presets and 34 shapes</string>
+    <string name="widget_stacked_label">Stacked digital</string>
+    <string name="widget_stacked_description">Duotone stacked clock in a 12-scallop medallion</string>
     <string name="widget_horizon_label">Alarm horizon</string>
-    <string name="widget_horizon_description">24-hour solar curve with your upcoming alarms</string>
+    <string name="widget_horizon_description">24-hour starry solar curve with your upcoming alarms</string>
     <string name="widget_next_alarm_label">Next alarm</string>
-    <string name="widget_next_alarm_description">Your next alarm at a glance, with Skip</string>
-    <string name="widget_timer_label">Timer</string>
-    <string name="widget_timer_description">Live countdown and quick-start presets</string>
+    <string name="widget_next_alarm_description">Expressive alarm beacon with 7-day strip and Skip</string>
+    <string name="widget_timer_label">Quick timer</string>
+    <string name="widget_timer_description">Live countdown and adaptive tri-tone quick-start deck</string>
+    <string name="widget_flip_label">Split-flap board</string>
+    <string name="widget_flip_description">Retro mechanical twin flip-card clock with hinge seam</string>
+    <string name="widget_editorial_label">Swiss editorial</string>
+    <string name="widget_editorial_description">Floating transparent duotone clock with frosted date pill</string>
+    <string name="widget_pill_duo_label">Shape duo</string>
+    <string name="widget_pill_duo_description">Interlocking clock pill and coral scalloped date cookie</string>
+    <string name="widget_day_progress_label">Day progress</string>
+    <string name="widget_day_progress_description">Mindful wavy solar bar or compact ring tracking your day</string>
+    <string name="widget_world_label">World clocks</string>
+    <string name="widget_world_description">Up to 3 day-and-night city capsules with live timezones</string>
+    <string name="widget_stopwatch_label">Live stopwatch</string>
+    <string name="widget_stopwatch_description">Zero-wakeup chronograph with one-tap Start, Lap, and Reset</string>
     <string name="tile_label">Samay</string>
     <string name="shortcut_new_alarm">New alarm</string>
     <string name="shortcut_new_alarm_long">Add a new alarm</string>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="240dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="170dp"
+    android:minResizeHeight="84dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/preview_widget_editorial_clock"
+    android:previewLayout="@layout/preview_widget_editorial_clock"
+    android:description="@string/widget_editorial_description" />

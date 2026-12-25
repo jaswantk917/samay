@@ -60,6 +60,7 @@ class ClockActionReceiver : BroadcastReceiver() {
                     ACTION_SW_RESET -> {
                         store.putStopwatch(Stopwatch())
                         Notifications.hideStopwatch(app)
+                        ClockSurfaces.onStopwatchChanged(app)
                     }
                 }
             } finally {
@@ -195,6 +196,7 @@ class ClockActionReceiver : BroadcastReceiver() {
         }
         store.putStopwatch(next)
         Notifications.showStopwatch(context, next)
+        ClockSurfaces.onStopwatchChanged(context)
     }
 
     private suspend fun stopwatchLap(context: Context, store: ClockStore) {
@@ -205,6 +207,7 @@ class ClockActionReceiver : BroadcastReceiver() {
         val next = sw.copy(laps = listOf(Lap(sw.laps.size + 1, total.minus(previous), total)) + sw.laps)
         store.putStopwatch(next)
         Notifications.showStopwatch(context, next)
+        ClockSurfaces.onStopwatchChanged(context)
     }
 
     companion object {

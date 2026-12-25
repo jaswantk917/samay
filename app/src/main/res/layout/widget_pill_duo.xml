@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/duo_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:weightSum="100">
+
+        <!-- Left Pill tap zone (opens Alarms) -->
+        <LinearLayout
+            android:id="@+id/duo_left_hit"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="62"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <TextClock
+                android:id="@+id/duo_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="h:mm"
+                android:format24Hour="HH:mm"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.03"
+                android:textSize="44dp"
+                android:maxLines="1" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal"
+                android:gravity="center">
+
+                <TextClock
+                    android:id="@+id/duo_ampm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:format12Hour="a"
+                    android:format24Hour=""
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"
+                    android:textSize="11.5dp"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/duo_alarm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"
+                    android:textSize="11.5dp"
+                    android:maxLines="1"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Right Cookie tap zone (opens Timers) -->
+        <LinearLayout
+            android:id="@+id/duo_right_hit"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="38"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:padding="10dp">
+
+            <TextClock
+                android:id="@+id/duo_weekday"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="EEE"
+                android:format24Hour="EEE"
+                android:textAllCaps="true"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:textSize="11dp"
+                android:maxLines="1" />
+
+            <TextClock
+                android:id="@+id/duo_day"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="d"
+                android:format24Hour="d"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:textSize="32dp"
+                android:maxLines="1" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

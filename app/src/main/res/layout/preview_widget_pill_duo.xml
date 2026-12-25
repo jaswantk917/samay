@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:padding="4dp"
+    android:weightSum="100">
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="62">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/widget_pill_bg"
+            android:tint="#D5E4CE"
+            android:scaleType="fitXY"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="7:15"
+            android:fontFamily="@font/google_sans_flex"
+            android:textStyle="bold"
+            android:textSize="40dp"
+            android:textColor="#182C16" />
+    </FrameLayout>
+
+    <TextView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:text="" />
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="38">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/widget_card_bg"
+            android:tint="#FAD8CC"
+            android:scaleType="fitXY"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="FRI"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:textSize="11dp"
+                android:textColor="#5D2212" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="25"
+                android:fontFamily="@font/google_sans_flex"
+                android:textStyle="bold"
+                android:textSize="30dp"
+                android:textColor="#421408" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

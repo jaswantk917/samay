@@ -2,14 +2,23 @@ package app.materialclock.widget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Bundle
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.ui.graphics.toArgb
 import app.materialclock.R
 import app.materialclock.alarm.ClockActionReceiver
@@ -19,25 +28,44 @@ import app.materialclock.core.humanUntil
 import app.materialclock.core.nextAlarm
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.widget.WidgetRenderUtils.blendArgb
+import app.materialclock.widget.WidgetRenderUtils.capBitmapSize
+import app.materialclock.widget.WidgetRenderUtils.loadTypeface
+import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
+import app.materialclock.widget.WidgetRenderUtils.withAlpha
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * Home-screen widget showing the next armed alarm with a one-tap Skip pill for repeating alarms.
- * Zero periodic wakeups: refreshed only when alarms, time/timezone, or the app theme change.
+ * Expressive Next Alarm beacon card widget.
+ *
+ * Renders a sculpted tonal backdrop with a soft `SoftBurst` corner emblem, a live 7-day tactile
+ * repeat-day dot strip (or 24h countdown runway for one-shots), dp-scaled zero-clipping
+ * typography, and a one-tap Skip pill for repeating alarms. Zero periodic wakeups.
  */
 class NextAlarmWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         background(context) { updateIds(context.applicationContext, manager, ids) }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -64,6 +92,16 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        private val DAY_ORDER = listOf(
+            DayOfWeek.MONDAY to "M",
+            DayOfWeek.TUESDAY to "T",
+            DayOfWeek.WEDNESDAY to "W",
+            DayOfWeek.THURSDAY to "T",
+            DayOfWeek.FRIDAY to "F",
+            DayOfWeek.SATURDAY to "S",
+            DayOfWeek.SUNDAY to "S",
+        )
+
         fun component(context: Context) = ComponentName(context, NextAlarmWidgetProvider::class.java)
 
         fun refreshAll(context: Context) {
@@ -85,18 +123,24 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             )
             val now = ZonedDateTime.now()
             val at = sample.nextFire(now) ?: now.plusHours(8)
-            return render(context, settings, sample to at, now)
+            val d = context.resources.displayMetrics.density
+            return render(
+                context = context,
+                settings = settings,
+                next = sample to at,
+                now = now,
+                rawW = (240 * d).roundToInt(),
+                rawH = (146 * d).roundToInt(),
+                wDp = 240f,
+                hDp = 146f,
+            )
         }
 
         suspend fun publishPreview(context: Context, force: Boolean = false) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-            if (!ClockStore.isUserUnlocked(context)) return
-            val manager = AppWidgetManager.getInstance(context)
-            val provider = component(context)
-            val category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-            if (!force && manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
-            val views = previewViews(context, ClockStore(context).settingsNow())
-            runCatching { manager.setWidgetPreview(provider, category, views) }
+            val store = ClockStore(context)
+            WidgetRenderUtils.publishDynamicPreview(context, component(context), force) {
+                previewViews(context, store.settingsSafe())
+            }
         }
 
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -104,8 +148,13 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             val settings = store.settingsSafe()
             val now = ZonedDateTime.now()
             val next = store.alarmsSafe().nextAlarm(now)
-            val views = render(context, settings, next, now)
-            ids.forEach { manager.updateAppWidget(it, views) }
+            ids.forEach { id ->
+                val options = manager.getAppWidgetOptions(id)
+                val views = WidgetRenderUtils.buildResponsive(context, options, 220, 140) { wPx, hPx, wDp, hDp ->
+                    render(context, settings, next, now, wPx, hPx, wDp, hDp)
+                }
+                manager.updateAppWidget(id, views)
+            }
         }
 
         private fun render(
@@ -113,20 +162,34 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             settings: ClockSettings,
             next: Pair<Alarm, ZonedDateTime>?,
             now: ZonedDateTime,
+            rawW: Int,
+            rawH: Int,
+            wDp: Float,
+            hDp: Float,
         ): RemoteViews {
             val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
+            val backdrop = renderCardBackdrop(context, scheme, next, now, w, h, dp)
+
             val views = RemoteViews(context.packageName, R.layout.widget_next_alarm)
+            views.setImageViewIcon(R.id.card_bg, backdrop.toLosslessIcon())
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
+
+            val timeDp = (minOf(wDp * 0.16f, hDp * 0.225f)).coerceIn(20f, 32f)
+            val metaDp = (hDp * 0.084f).coerceIn(10f, 12.5f)
+            views.setTextViewTextSize(R.id.alarm_meta, TypedValue.COMPLEX_UNIT_DIP, metaDp)
+            views.setTextViewTextSize(R.id.alarm_time, TypedValue.COMPLEX_UNIT_DIP, timeDp)
+            views.setTextViewTextSize(R.id.alarm_sub, TypedValue.COMPLEX_UNIT_DIP, metaDp)
 
             if (next != null) {
                 val (alarm, at) = next
-                val cardColor = scheme.tertiaryContainer.toArgb()
                 val inkColor = scheme.onTertiaryContainer.toArgb()
-                val subInk = scheme.onTertiaryContainer.copy(alpha = 0.80f).toArgb()
-                val pillColor = scheme.tertiary.toArgb()
-                val onPillColor = scheme.onTertiary.toArgb()
+                val subInk = withAlpha(inkColor, 0.82f)
+                // Inverted punch-out pill guarantees >= 7:1 contrast on tertiaryContainer in both Light & Dark.
+                val pillColor = inkColor
+                val onPillColor = scheme.tertiaryContainer.toArgb()
 
-                views.setInt(R.id.card_bg, "setColorFilter", cardColor)
                 views.setInt(R.id.alarm_icon, "setColorFilter", inkColor)
                 views.setTextColor(R.id.alarm_meta, subInk)
                 views.setTextColor(R.id.alarm_time, inkColor)
@@ -138,7 +201,13 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
 
                 views.setTextViewText(R.id.alarm_meta, meta)
                 views.setTextViewText(R.id.alarm_time, timeStr)
-                views.setTextViewText(R.id.alarm_sub, "Rings in ${humanUntil(now, at)}")
+                val sub = if (alarm.snoozedUntilMillis != null) {
+                    "Snoozed · ${humanUntil(now, at)}"
+                } else {
+                    "Rings in ${humanUntil(now, at)}"
+                }
+                views.setTextViewText(R.id.alarm_sub, sub)
+                views.setViewVisibility(R.id.bottom_strip_spacer, View.VISIBLE)
 
                 if (!alarm.isOneShot) {
                     views.setViewVisibility(R.id.skip_btn, View.VISIBLE)
@@ -152,22 +221,190 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.skip_btn, View.GONE)
                 }
             } else {
-                val cardColor = scheme.surfaceContainerHigh.toArgb()
                 val inkColor = scheme.onSurface.toArgb()
                 val subInk = scheme.onSurfaceVariant.toArgb()
 
-                views.setInt(R.id.card_bg, "setColorFilter", cardColor)
                 views.setInt(R.id.alarm_icon, "setColorFilter", subInk)
                 views.setTextColor(R.id.alarm_meta, subInk)
                 views.setTextColor(R.id.alarm_time, inkColor)
                 views.setTextColor(R.id.alarm_sub, subInk)
 
                 views.setTextViewText(R.id.alarm_meta, "Alarms")
-                views.setTextViewText(R.id.alarm_time, "None")
-                views.setTextViewText(R.id.alarm_sub, "Tap to add an alarm")
+                views.setTextViewText(R.id.alarm_time, "All quiet")
+                views.setTextViewText(R.id.alarm_sub, "Tap to set an alarm")
                 views.setViewVisibility(R.id.skip_btn, View.GONE)
+                views.setViewVisibility(R.id.bottom_strip_spacer, View.GONE)
             }
             return views
+        }
+
+        internal fun renderCardBackdrop(
+            context: Context,
+            scheme: ColorScheme,
+            next: Pair<Alarm, ZonedDateTime>?,
+            now: ZonedDateTime,
+            w: Int,
+            h: Int,
+            dp: Float,
+        ): Bitmap {
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val wf = w.toFloat()
+            val hf = h.toFloat()
+            val corner = 26f * dp
+            val cardRect = RectF(0f, 0f, wf, hf)
+            val clipPath = Path().apply { addRoundRect(cardRect, corner, corner, Path.Direction.CW) }
+
+            canvas.save()
+            canvas.clipPath(clipPath)
+
+            if (next != null) {
+                val (alarm, at) = next
+                val base = scheme.tertiaryContainer.toArgb()
+                val ink = scheme.onTertiaryContainer.toArgb()
+                val topSheen = blendArgb(base, scheme.surface.toArgb(), 0.08f)
+                val bottomWarm = blendArgb(base, scheme.primaryContainer.toArgb(), 0.12f)
+                canvas.drawRect(
+                    cardRect,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(0f, 0f, wf, hf, topSheen, bottomWarm, Shader.TileMode.CLAMP)
+                    },
+                )
+
+                // Sculpted SoftBurst decorative watermark tucked into the bottom-right corner.
+                val burstSize = minOf(wf, hf) * 0.92f
+                val burstPath = MaterialShapes.SoftBurst.fillRect(
+                    l = wf - burstSize * 0.68f,
+                    t = hf - burstSize * 0.64f,
+                    r = wf + burstSize * 0.24f,
+                    b = hf + burstSize * 0.28f,
+                    uniform = true,
+                )
+                canvas.drawPath(
+                    burstPath,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = withAlpha(ink, 0.08f)
+                    },
+                )
+
+                val padH = 16f * dp
+                val stripBottom = hf - 10.5f * dp
+                if (!alarm.isOneShot) {
+                    // 7-day tactile repeat dot strip along the bottom edge with guaranteed contrast.
+                    val pipSize = (16.5f * dp).coerceAtMost((wf - padH * 2f - 26f * dp) / 7f)
+                    val gap = 5f * dp
+                    val boldFont = loadTypeface(context, bold = true)
+                    val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        typeface = boldFont
+                        textSize = (pipSize * 0.54f).coerceIn(7.5f * dp, 10f * dp)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val activeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = ink
+                    }
+                    val idleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = withAlpha(ink, 0.13f)
+                    }
+                    val nextDay = at.dayOfWeek
+                    DAY_ORDER.forEachIndexed { idx, (day, letter) ->
+                        val cx = padH + idx * (pipSize + gap) + pipSize / 2f
+                        val cy = stripBottom - pipSize / 2f
+                        val active = day in alarm.days
+                        canvas.drawCircle(cx, cy, pipSize / 2f, if (active) activeFill else idleFill)
+                        if (day == nextDay) {
+                            canvas.drawCircle(
+                                cx, cy, pipSize / 2f + 1.5f * dp,
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    style = Paint.Style.STROKE
+                                    strokeWidth = 1.2f * dp
+                                    color = withAlpha(ink, 0.50f)
+                                },
+                            )
+                        }
+                        letterPaint.color = if (active) base else withAlpha(ink, 0.56f)
+                        val ty = cy - (letterPaint.ascent() + letterPaint.descent()) / 2f
+                        canvas.drawText(letter, cx, ty, letterPaint)
+                    }
+                } else {
+                    // One-shot countdown runway track (fills as alarm approaches within 24h).
+                    val mins = Duration.between(now, at).toMinutes().coerceIn(0L, 1440L)
+                    val closeness = (1f - mins / 1440f).coerceIn(0.08f, 1f)
+                    val trackW = (wf - padH * 2f).coerceAtLeast(32f * dp)
+                    val trackH = 6f * dp
+                    val trackT = stripBottom - trackH - 3f * dp
+                    canvas.drawRoundRect(
+                        RectF(padH, trackT, padH + trackW, trackT + trackH),
+                        trackH / 2f, trackH / 2f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(ink, 0.16f) },
+                    )
+                    canvas.drawRoundRect(
+                        RectF(padH, trackT, padH + trackW * closeness, trackT + trackH),
+                        trackH / 2f, trackH / 2f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink },
+                    )
+                }
+
+                // Crisp subtle border.
+                canvas.restore()
+                val inset = 0.75f * dp
+                canvas.drawRoundRect(
+                    RectF(inset, inset, wf - inset, hf - inset),
+                    corner - inset, corner - inset,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1.1f * dp
+                        color = withAlpha(ink, 0.20f)
+                    },
+                )
+            } else {
+                val base = scheme.surfaceContainerHigh.toArgb()
+                val tint = blendArgb(base, scheme.primaryContainer.toArgb(), 0.08f)
+                canvas.drawRect(
+                    cardRect,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(0f, 0f, wf, hf, tint, base, Shader.TileMode.CLAMP)
+                    },
+                )
+
+                // Serene moon & concentric quiet rings on the right edge.
+                val moonCx = wf - 28f * dp
+                val moonCy = hf * 0.52f
+                val moonR = (minOf(wf, hf) * 0.22f).coerceIn(18f * dp, 30f * dp)
+                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.3f * dp
+                    color = withAlpha(scheme.primary.toArgb(), 0.14f)
+                }
+                canvas.drawCircle(moonCx, moonCy, moonR * 1.45f, ringPaint)
+                canvas.drawCircle(moonCx, moonCy, moonR * 2.05f, ringPaint)
+                val crescent = Path().apply {
+                    addCircle(moonCx, moonCy, moonR, Path.Direction.CW)
+                }
+                val cutout = Path().apply {
+                    addCircle(moonCx + moonR * 0.42f, moonCy - moonR * 0.28f, moonR * 0.85f, Path.Direction.CW)
+                }
+                crescent.op(cutout, Path.Op.DIFFERENCE)
+                canvas.drawPath(
+                    crescent,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = withAlpha(scheme.primary.toArgb(), 0.24f)
+                    },
+                )
+
+                canvas.restore()
+                val inset = 0.75f * dp
+                canvas.drawRoundRect(
+                    RectF(inset, inset, wf - inset, hf - inset),
+                    corner - inset, corner - inset,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1.1f * dp
+                        color = withAlpha(scheme.outlineVariant.toArgb(), 0.34f)
+                    },
+                )
+            }
+
+            return bitmap
         }
 
         private fun relativeDay(day: LocalDate, today: LocalDate): String = when (day) {

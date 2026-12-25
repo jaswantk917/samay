@@ -246,6 +246,7 @@ object Notifications {
     /* ── Plumbing ───────────────────────────────────────────────────────────────────────────── */
 
     const val TAB_ALARMS = "alarms"
+    const val TAB_WORLD = "world"
     const val TAB_TIMERS = "timers"
     const val TAB_STOPWATCH = "stopwatch"
     const val EXTRA_TAB = "tab"

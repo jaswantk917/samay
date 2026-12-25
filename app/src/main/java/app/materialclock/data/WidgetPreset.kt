@@ -79,6 +79,116 @@ enum class WidgetPreset(val label: String, val config: WidgetConfig) {
             minorIndices = MinorIndex.RINGS,
         ),
     ),
+
+    /** Playful 12-sided scalloped cookie with chunky rounded quarters and a 4:30 date window. */
+    COOKIE(
+        "Cookie",
+        WidgetConfig(
+            shape = FaceShape.COOKIE_12,
+            hourHand = HandStyle.BATON,
+            minuteHand = HandStyle.BATON,
+            secondHand = HandStyle.DOT,
+            numerals = NumeralSystem.ARABIC,
+            indexSet = IndexSet.QUARTERS,
+            minorIndices = MinorIndex.DOTS,
+            numeralSize = NumeralSize.LARGE,
+            numeralWeight = NumeralWeight.BOLD,
+            numeralRound = NumeralRound.FULL,
+            date = DateMode.DAY,
+            datePosition = DatePosition.FOUR_THIRTY,
+        ),
+    ),
+
+    /** Architectural Swiss square: sharp corners, tall 12 only, twelve clean ticks, bold batons. */
+    BAUHAUS(
+        "Bauhaus",
+        WidgetConfig(
+            shape = FaceShape.SQUARE_SHARP,
+            outline = OutlineStyle.THICK,
+            hourHand = HandStyle.BATON,
+            minuteHand = HandStyle.BATON,
+            secondHand = HandStyle.BALL,
+            numerals = NumeralSystem.ARABIC,
+            indexSet = IndexSet.TWELVE_ONLY,
+            minorIndices = MinorIndex.TICKS,
+            numeralSize = NumeralSize.LARGE,
+            numeralWidth = NumeralWidth.CONDENSED,
+            numeralWeight = NumeralWeight.BLACK,
+        ),
+    ),
+
+    /** Soft four-leaf Material 3 Expressive silhouette with wide numerals and diamond hands. */
+    CLOVER(
+        "Clover",
+        WidgetConfig(
+            shape = FaceShape.CLOVER_4,
+            hourHand = HandStyle.DIAMOND,
+            minuteHand = HandStyle.DIAMOND,
+            secondHand = HandStyle.OFF,
+            numerals = NumeralSystem.ARABIC,
+            indexSet = IndexSet.QUARTERS,
+            minorIndices = MinorIndex.NONE,
+            numeralSize = NumeralSize.MEDIUM,
+            numeralWidth = NumeralWidth.WIDE,
+            numeralWeight = NumeralWeight.BOLD,
+            numeralRound = NumeralRound.SOFT,
+        ),
+    ),
+
+    /** Radiant sunny outline, twelve minimal ticks, hollowed outlined hands, and a floating ring second hand. */
+    SUNBURST(
+        "Sunburst",
+        WidgetConfig(
+            shape = FaceShape.SUNNY,
+            outline = OutlineStyle.THIN,
+            hourHand = HandStyle.OUTLINE,
+            minuteHand = HandStyle.OUTLINE,
+            secondHand = HandStyle.RING,
+            numerals = NumeralSystem.NONE,
+            indexSet = IndexSet.NONE,
+            minorIndices = MinorIndex.TICKS,
+        ),
+    ),
+
+    /** Precision aviation chronograph: 60 railway ticks, full 12 numerals, needle hands, weekday+day aperture. */
+    CHRONO(
+        "Chrono",
+        WidgetConfig(
+            shape = FaceShape.CIRCLE,
+            outline = OutlineStyle.HAIRLINE,
+            hourHand = HandStyle.NEEDLE,
+            minuteHand = HandStyle.NEEDLE,
+            secondHand = HandStyle.BALL,
+            numerals = NumeralSystem.ARABIC,
+            indexSet = IndexSet.ALL_TWELVE,
+            minorIndices = MinorIndex.TICKS_60,
+            numeralSize = NumeralSize.SMALL,
+            numeralWeight = NumeralWeight.MEDIUM,
+            date = DateMode.DAY_WEEKDAY,
+            datePosition = DatePosition.THREE,
+        ),
+    ),
+
+    /** Expressive horizontal stadium pill with shape-hugging quarters and a 6:00 day window. */
+    PILL(
+        "Pill",
+        WidgetConfig(
+            shape = FaceShape.PILL,
+            pillOrientation = PillOrientation.HORIZONTAL,
+            fit = FitMode.STRETCH,
+            hourHand = HandStyle.TAPER,
+            minuteHand = HandStyle.TAPER,
+            secondHand = HandStyle.DOT,
+            numerals = NumeralSystem.ARABIC,
+            indexSet = IndexSet.QUARTERS,
+            minorIndices = MinorIndex.DOTS,
+            numeralLayout = NumeralLayout.SHAPE_UPRIGHT,
+            numeralSize = NumeralSize.MEDIUM,
+            numeralWeight = NumeralWeight.BOLD,
+            date = DateMode.DAY,
+            datePosition = DatePosition.SIX,
+        ),
+    ),
     ;
 
     companion object {

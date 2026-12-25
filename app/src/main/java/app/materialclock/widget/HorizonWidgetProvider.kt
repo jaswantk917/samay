@@ -2,7 +2,6 @@ package app.materialclock.widget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -12,17 +11,13 @@ import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
-import android.graphics.drawable.Icon
-import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.content.res.ResourcesCompat
 import app.materialclock.R
 import app.materialclock.alarm.Notifications
 import app.materialclock.core.Alarm
@@ -35,22 +30,31 @@ import app.materialclock.ui.screens.formatHorizonTag
 import app.materialclock.ui.screens.formatRunway
 import app.materialclock.ui.screens.layoutHorizonCallouts
 import app.materialclock.ui.screens.solarHeight
+import app.materialclock.widget.WidgetRenderUtils.blendArgb
+import app.materialclock.widget.WidgetRenderUtils.capBitmapSize
+import app.materialclock.widget.WidgetRenderUtils.fitEllipsized
+import app.materialclock.widget.WidgetRenderUtils.loadTypeface
+import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
+import app.materialclock.widget.WidgetRenderUtils.withAlpha
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.Date
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * 24-Hour Solar Alarm Horizon home-screen widget.
  *
  * Brings Samay's signature solar day/night timeline directly to the home screen: plots the next
- * 24 hours of daylight and night, traces a glowing sleep-runway ribbon from Now to your next
- * alarm, and labels active alarms with non-overlapping ring-time pills (`6:40a`, `7:15a`).
+ * 24 hours of daylight and starry night, traces a glowing sleep-runway ribbon from Now to your
+ * next alarm, places sun/moon sky markers at zenith and nadir, and labels active alarms with
+ * non-overlapping ring-time pills (`6:40a`, `7:15a`).
  */
 class HorizonWidgetProvider : AppWidgetProvider() {
 
@@ -118,15 +122,10 @@ class HorizonWidgetProvider : AppWidgetProvider() {
         }
 
         suspend fun publishPreview(context: Context, force: Boolean = false) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-            if (!ClockStore.isUserUnlocked(context)) return
-            val manager = AppWidgetManager.getInstance(context)
-            val provider = component(context)
-            val category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-            if (!force && manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
             val store = ClockStore(context)
-            val views = previewViews(context, store.settingsNow(), store.alarmsSafe())
-            runCatching { manager.setWidgetPreview(provider, category, views) }
+            WidgetRenderUtils.publishDynamicPreview(context, component(context), force) {
+                previewViews(context, store.settingsSafe(), store.alarmsSafe())
+            }
         }
 
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -137,37 +136,11 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             val density = context.resources.displayMetrics.density
             ids.forEach { id ->
                 val options = manager.getAppWidgetOptions(id)
-                val views = buildForOptions(context, settings, alarms, now, options, density)
+                val views = WidgetRenderUtils.buildResponsive(context, options, 280, 150, minPx = 140) { wPx, hPx, _, _ ->
+                    renderOne(context, settings, alarms, now, wPx, hPx, density)
+                }
                 manager.updateAppWidget(id, views)
             }
-        }
-
-        private fun buildForOptions(
-            context: Context,
-            settings: ClockSettings,
-            alarms: List<Alarm>,
-            now: ZonedDateTime,
-            options: Bundle,
-            density: Float,
-        ): RemoteViews {
-            fun px(dp: Int) = (dp * density).roundToInt().coerceAtLeast(140)
-            val sizes: List<SizeF> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                @Suppress("DEPRECATION")
-                options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: emptyList()
-            } else {
-                emptyList()
-            }
-            if (sizes.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val map = sizes.associateWith { sz ->
-                    renderOne(context, settings, alarms, now, px(sz.width.roundToInt()), px(sz.height.roundToInt()), density)
-                }
-                return RemoteViews(map)
-            }
-            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280)
-            val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150)
-            return renderOne(context, settings, alarms, now, px(minW), px(maxH), density)
         }
 
         private fun renderOne(
@@ -179,22 +152,18 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             rawH: Int,
             density: Float,
         ): RemoteViews {
-            val scale = minOf(1f, 960f / maxOf(rawW, rawH).coerceAtLeast(1))
-            val w = (rawW * scale).roundToInt().coerceAtLeast(180)
-            val h = (rawH * scale).roundToInt().coerceAtLeast(110)
-            val dp = density * scale
-
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 960)
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             drawHorizonBitmap(context, canvas, settings, alarms, now, w.toFloat(), h.toFloat(), dp)
 
             val views = RemoteViews(context.packageName, R.layout.widget_horizon)
-            views.setImageViewIcon(R.id.horizon_image, bitmap.toLosslessIcon())
+            views.setImageViewIcon(R.id.horizon_image, bitmap.toLosslessIcon(48 * 1024))
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
             return views
         }
 
-        private fun drawHorizonBitmap(
+        internal fun drawHorizonBitmap(
             context: Context,
             canvas: Canvas,
             settings: ClockSettings,
@@ -217,13 +186,35 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             val onTertiaryContainer = scheme.onTertiaryContainer.toArgb()
             val outlineVariant = scheme.outlineVariant.toArgb()
 
-            val baseFont = runCatching { ResourcesCompat.getFont(context, R.font.google_sans_flex) }
-                .getOrNull() ?: Typeface.DEFAULT
-            val boldFont = Typeface.create(baseFont, Typeface.BOLD)
+            val baseFont = loadTypeface(context, bold = false)
+            val boldFont = loadTypeface(context, bold = true)
 
             val corner = 26f * dp
-            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor }
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), corner, corner, cardPaint)
+            val cardRect = RectF(0f, 0f, w, h)
+            val cardPath = Path().apply { addRoundRect(cardRect, corner, corner, Path.Direction.CW) }
+
+            // Atmospheric sky-tinted card sheen.
+            val topTint = blendArgb(cardColor, primaryContainer, 0.10f)
+            val bottomTint = blendArgb(cardColor, secondaryContainer, 0.08f)
+            canvas.drawPath(
+                cardPath,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(0f, 0f, 0f, h, topTint, bottomTint, Shader.TileMode.CLAMP)
+                },
+            )
+
+            // Crisp tactile hairline inner rim.
+            val rimInset = 0.75f * dp
+            canvas.drawRoundRect(
+                RectF(rimInset, rimInset, w - rimInset, h - rimInset),
+                corner - rimInset,
+                corner - rimInset,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.1f * dp
+                    color = withAlpha(outlineVariant, 0.36f)
+                },
+            )
 
             val padH = 16f * dp
             val padTop = 13f * dp
@@ -272,33 +263,31 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                 }
                 val tw = pillTextPaint.measureText(timeStr)
                 val pillH = 26f * dp
-                val pillW = tw + 20f * dp
+                val pillW = tw + 22f * dp
                 val pillL = w - padH - pillW
-                val pillT = padTop + 4f * dp
+                val pillT = padTop + 3f * dp
                 textMaxW = (pillL - padH - 8f * dp).coerceAtLeast(40f * dp)
-                val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tertiaryContainer }
-                canvas.drawRoundRect(RectF(pillL, pillT, pillL + pillW, pillT + pillH), pillH / 2f, pillH / 2f, pillBgPaint)
+                val pillRect = RectF(pillL, pillT, pillL + pillW, pillT + pillH)
+                canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tertiaryContainer })
+                canvas.drawRoundRect(
+                    pillRect, pillH / 2f, pillH / 2f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1f * dp
+                        color = withAlpha(tertiary, 0.25f)
+                    },
+                )
                 val textY = pillT + pillH / 2f - (pillTextPaint.ascent() + pillTextPaint.descent()) / 2f
                 canvas.drawText(timeStr, pillL + (pillW - tw) / 2f, textY, pillTextPaint)
             }
 
-            fun fitLine(text: String, paint: Paint): String {
-                if (paint.measureText(text) <= textMaxW) return text
-                val ell = "…"
-                var cut = text.length - 1
-                while (cut > 1 && paint.measureText(text.substring(0, cut).trimEnd() + ell) > textMaxW) {
-                    cut--
-                }
-                return text.substring(0, cut.coerceAtLeast(1)).trimEnd() + ell
-            }
-
             val eyebrowY = padTop - eyebrowPaint.ascent()
-            canvas.drawText(fitLine(eyebrow, eyebrowPaint), padH, eyebrowY, eyebrowPaint)
-            val heroY = eyebrowY + 3f * dp - heroPaint.ascent()
-            canvas.drawText(fitLine(heroText, heroPaint), padH, heroY, heroPaint)
+            canvas.drawText(fitEllipsized(eyebrow, eyebrowPaint, textMaxW), padH, eyebrowY, eyebrowPaint)
+            val heroY = eyebrowY + 2.5f * dp - heroPaint.ascent()
+            canvas.drawText(fitEllipsized(heroText, heroPaint, textMaxW), padH, heroY, heroPaint)
 
             // Solar wave geometry below header.
-            val chartTop = heroY + 10f * dp
+            val chartTop = heroY + 9f * dp
             val labelBand = 18f * dp
             val calloutBand = 16f * dp
             val chartBottom = h - 8f * dp - labelBand
@@ -342,25 +331,56 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             val dayFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f, midY - amp, 0f, midY,
-                    withAlpha(primaryContainer, 0.45f), 0,
+                    withAlpha(primaryContainer, 0.56f), 0,
                     Shader.TileMode.CLAMP,
                 )
             }
             val nightFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f, midY, 0f, midY + amp,
-                    0, withAlpha(secondaryContainer, 0.28f),
+                    0, withAlpha(secondaryContainer, 0.36f),
                     Shader.TileMode.CLAMP,
                 )
             }
             canvas.drawPath(dayPath, dayFill)
             canvas.drawPath(nightPath, nightFill)
 
+            // Delicate deterministic night stars tucked inside the night trough.
+            canvas.save()
+            canvas.clipPath(nightPath)
+            val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(onVariant, 0.30f) }
+            for (s in 0 until 14) {
+                val fx = ((s * 0.6180339f + 0.07f) % 1f)
+                val fy = ((s * 0.381966f + 0.22f) % 0.85f)
+                val sx = padH + usableW * fx
+                val sy = midY + amp * (0.18f + fy * 0.72f)
+                val sr = if (s % 3 == 0) 1.35f * dp else 0.85f * dp
+                canvas.drawCircle(sx, sy, sr, starPaint)
+            }
+            canvas.restore()
+
+            // Soft radial sun warmth glow at solar noon peak when visible.
+            val noonDelta = ((12f - nowHourFloat) + 24f) % 24f
+            if (noonDelta in 1.2f..22.8f) {
+                val nx = pointX(noonDelta / 24f)
+                val ny = midY - amp
+                canvas.drawCircle(
+                    nx, ny, 22f * dp,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(
+                            nx, ny, 22f * dp,
+                            withAlpha(primary, 0.18f), 0,
+                            Shader.TileMode.CLAMP,
+                        )
+                    },
+                )
+            }
+
             // Dashed dawn/dusk horizon line.
             val horizonLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 1f * dp
-                color = withAlpha(outlineVariant, 0.50f)
+                color = withAlpha(outlineVariant, 0.52f)
                 pathEffect = DashPathEffect(floatArrayOf(5f * dp, 5f * dp), 0f)
             }
             canvas.drawLine(padH, midY, endX, midY, horizonLinePaint)
@@ -371,11 +391,11 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                 strokeWidth = 2f * dp
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                color = withAlpha(onVariant, 0.30f)
+                color = withAlpha(onVariant, 0.34f)
             }
             canvas.drawPath(baseCurve, curvePaint)
 
-            // Active runway ribbon from Now to soonest alarm.
+            // Active runway ribbon from Now to soonest alarm (gradient glow + crisp coral core).
             if (soonestPin != null) {
                 val spanFrac = (soonestPin.minutesFromNow.toFloat() / HORIZON_MINUTES).coerceIn(0f, 1f)
                 val spanSteps = (steps * spanFrac).roundToInt().coerceAtLeast(2)
@@ -386,19 +406,24 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                     val y = pointY(f)
                     if (i == 0) spanPath.moveTo(x, y) else spanPath.lineTo(x, y)
                 }
+                val endSpanX = pointX(spanFrac)
                 val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 9f * dp
+                    strokeWidth = 10f * dp
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
-                    color = withAlpha(tertiary, 0.24f)
+                    color = withAlpha(tertiary, 0.22f)
                 }
                 val ribbonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 3.8f * dp
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
-                    color = tertiary
+                    shader = LinearGradient(
+                        padH, 0f, endSpanX.coerceAtLeast(padH + 1f), 0f,
+                        primary, tertiary,
+                        Shader.TileMode.CLAMP,
+                    )
                 }
                 canvas.drawPath(spanPath, glowPaint)
                 canvas.drawPath(spanPath, ribbonPaint)
@@ -411,7 +436,7 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                 fontFeatureSettings = "tnum"
             }
             val pillH = 15.5f * dp
-            val pillPadH = 5f * dp
+            val pillPadH = 5.5f * dp
             val tagData = activePins.map { pin ->
                 val txt = formatHorizonTag(pin.fireAt.toLocalTime(), use24h)
                 val tw = tagPaint.measureText(txt)
@@ -440,7 +465,7 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                 val isSoonest = soonestPin?.alarm?.id == pin.alarm.id
                 val bg = if (isSoonest) tertiaryContainer else surfaceHighest
                 val ink = if (isSoonest) onTertiaryContainer else onSurface
-                val stem = if (isSoonest) withAlpha(tertiary, 0.55f) else withAlpha(primary, 0.45f)
+                val stem = if (isSoonest) withAlpha(tertiary, 0.58f) else withAlpha(primary, 0.45f)
 
                 val pillY = if (c.above) topPillY else bottomPillY
                 val pillW = c.right - c.left
@@ -468,10 +493,10 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             // Now origin dot.
             val ox = pointX(0f)
             val oy = pointY(0f)
-            canvas.drawCircle(ox, oy, 4.5f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor })
-            canvas.drawCircle(ox, oy, 2.8f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = onSurface })
+            canvas.drawCircle(ox, oy, 4.6f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor })
+            canvas.drawCircle(ox, oy, 2.9f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = onSurface })
 
-            // Alarm pins.
+            // Alarm pins with soft bloom on soonest alarm.
             pins.forEach { pin ->
                 val f = pin.minutesFromNow.toFloat() / HORIZON_MINUTES
                 val px = pointX(f)
@@ -489,9 +514,18 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                         )
                     }
                     pin == soonestPin -> {
-                        canvas.drawCircle(px, py, 10f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(tertiary, 0.22f) })
-                        canvas.drawCircle(px, py, 7f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor })
-                        canvas.drawCircle(px, py, 5f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tertiary })
+                        canvas.drawCircle(
+                            px, py, 14f * dp,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                shader = RadialGradient(
+                                    px, py, 14f * dp,
+                                    withAlpha(tertiary, 0.34f), 0,
+                                    Shader.TileMode.CLAMP,
+                                )
+                            },
+                        )
+                        canvas.drawCircle(px, py, 6.8f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor })
+                        canvas.drawCircle(px, py, 4.8f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tertiary })
                     }
                     else -> {
                         canvas.drawCircle(px, py, 5.5f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor })
@@ -500,11 +534,11 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // Bottom cardinal axis labels ("Now", 12a, 6a, 12p, 6p).
+            // Bottom cardinal axis labels ("Now", 12a, 6a, 12p, 6p) + tiny noon sun emblem.
             val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = baseFont
                 textSize = 10f * dp
-                color = withAlpha(onVariant, 0.72f)
+                color = withAlpha(onVariant, 0.74f)
             }
             val axisY = h - 7f * dp
             canvas.drawText("Now", padH, axisY, axisPaint)
@@ -522,26 +556,28 @@ class HorizonWidgetProvider : AppWidgetProvider() {
                     }
                     val tw = axisPaint.measureText(txt)
                     canvas.drawText(txt, (x - tw / 2f).coerceIn(padH, endX - tw), axisY, axisPaint)
+                    if (targetHour == 12) {
+                        val sunR = 2.2f * dp
+                        val sy = midY - amp - 0.5f * dp
+                        val sunP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = withAlpha(primary, 0.45f)
+                            strokeWidth = 1f * dp
+                            strokeCap = Paint.Cap.ROUND
+                        }
+                        canvas.drawCircle(x, sy, sunR, sunP)
+                        for (k in 0 until 6) {
+                            val a = k * PI / 3.0
+                            canvas.drawLine(
+                                x + (sunR * 1.4f * cos(a)).toFloat(),
+                                sy + (sunR * 1.4f * sin(a)).toFloat(),
+                                x + (sunR * 2.1f * cos(a)).toFloat(),
+                                sy + (sunR * 2.1f * sin(a)).toFloat(),
+                                sunP,
+                            )
+                        }
+                    }
                 }
             }
-        }
-
-        private fun withAlpha(argb: Int, alpha: Float): Int {
-            val a = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
-            return (argb and 0x00FFFFFF) or (a shl 24)
-        }
-
-        private fun Bitmap.toLosslessIcon(): Icon {
-            val out = ByteArrayOutputStream(48 * 1024)
-            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSLESS
-            } else {
-                @Suppress("DEPRECATION")
-                Bitmap.CompressFormat.WEBP
-            }
-            compress(format, 100, out)
-            val bytes = out.toByteArray()
-            return Icon.createWithData(bytes, 0, bytes.size)
         }
     }
 }

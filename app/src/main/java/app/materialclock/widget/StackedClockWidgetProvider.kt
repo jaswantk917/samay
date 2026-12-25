@@ -2,20 +2,21 @@ package app.materialclock.widget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.drawable.Icon
-import android.os.Build
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.ui.graphics.toArgb
 import app.materialclock.R
@@ -25,19 +26,24 @@ import app.materialclock.core.nextAlarm
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
 import app.materialclock.ui.screens.formatHorizonTag
+import app.materialclock.widget.WidgetRenderUtils.blendArgb
+import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
+import app.materialclock.widget.WidgetRenderUtils.withAlpha
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 import java.time.ZonedDateTime
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Expressive Stacked Digital Clock widget.
  *
- * Draws a Material 3 Expressive scalloped 12-sided cookie face to a lossless WEBP `Icon` and
- * overlays two synchronized zero-wakeup `TextClock`s (giant stacked hours & minutes in two-tone
- * palette contrast) plus live date and next alarm time.
+ * Draws a sculpted Material 3 Expressive 12-sided cookie medallion — subtle ceramic sheen,
+ * 12 inner bezel constellation dots, crisp double-rim finish, and a subtle aperture pill — to a
+ * lossless WEBP `Icon`, then overlays synchronized zero-wakeup `TextClock`s in duotone contrast.
  */
 class StackedClockWidgetProvider : AppWidgetProvider() {
 
@@ -92,59 +98,28 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
 
         fun previewViews(context: Context, settings: ClockSettings, next: Pair<Alarm, ZonedDateTime>? = null): RemoteViews {
             val density = context.resources.displayMetrics.density
-            val px = (172 * density).roundToInt().coerceAtLeast(172)
-            return renderOne(context, settings, next, px, px)
+            val px = (176 * density).roundToInt().coerceAtLeast(176)
+            return renderOne(context, settings, next, px, px, 176f, 176f)
         }
 
         suspend fun publishPreview(context: Context, force: Boolean = false) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-            if (!ClockStore.isUserUnlocked(context)) return
-            val manager = AppWidgetManager.getInstance(context)
-            val provider = component(context)
-            val category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-            if (!force && manager.getWidgetPreview(provider, android.os.Process.myUserHandle(), category) != null) return
             val store = ClockStore(context)
-            val views = previewViews(context, store.settingsNow(), store.alarmsSafe().nextAlarm(ZonedDateTime.now()))
-            runCatching { manager.setWidgetPreview(provider, category, views) }
+            WidgetRenderUtils.publishDynamicPreview(context, component(context), force) {
+                previewViews(context, store.settingsSafe(), store.alarmsSafe().nextAlarm(ZonedDateTime.now()))
+            }
         }
 
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
             val next = store.alarmsSafe().nextAlarm(ZonedDateTime.now())
-            val density = context.resources.displayMetrics.density
             ids.forEach { id ->
                 val options = manager.getAppWidgetOptions(id)
-                val views = buildForOptions(context, settings, next, options, density)
+                val views = WidgetRenderUtils.buildResponsive(context, options, 150, 150) { wPx, hPx, wDp, hDp ->
+                    renderOne(context, settings, next, wPx, hPx, wDp, hDp)
+                }
                 manager.updateAppWidget(id, views)
             }
-        }
-
-        private fun buildForOptions(
-            context: Context,
-            settings: ClockSettings,
-            next: Pair<Alarm, ZonedDateTime>?,
-            options: Bundle,
-            density: Float,
-        ): RemoteViews {
-            fun px(dp: Int) = (dp * density).roundToInt().coerceAtLeast(120)
-            val sizes: List<SizeF> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                @Suppress("DEPRECATION")
-                options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: emptyList()
-            } else {
-                emptyList()
-            }
-            if (sizes.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val map = sizes.associateWith { sz ->
-                    renderOne(context, settings, next, px(sz.width.roundToInt()), px(sz.height.roundToInt()))
-                }
-                return RemoteViews(map)
-            }
-            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150)
-            val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150)
-            return renderOne(context, settings, next, px(minW), px(maxH))
         }
 
         private fun renderOne(
@@ -153,37 +128,43 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             next: Pair<Alarm, ZonedDateTime>?,
             w: Int,
             h: Int,
+            wDp: Float,
+            hDp: Float,
         ): RemoteViews {
-            val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val minDimDp = minOf(w, h) / density
-            // Scale numerals & metadata in dp (immune to system fontScale) so the bottom line stays
-            // well inside the inscribed circle of Cookie12Sided with zero scallop edge clipping.
-            val digitDp = (minDimDp * 0.27f).coerceIn(30f, 62f)
-            val metaDp = (minDimDp * 0.066f).coerceIn(9f, 13f)
+            val minDimDp = minOf(wDp, hDp)
+            // Scale numerals & metadata in dp (immune to system fontScale) so the bottom aperture
+            // stays comfortably inside the inscribed circle of Cookie12Sided with zero edge clipping.
+            val digitDp = (minDimDp * 0.275f).coerceIn(28f, 62f)
+            val metaDp = (minDimDp * 0.064f).coerceIn(8.5f, 12.5f)
 
             val scheme = WidgetColours.resolveAppScheme(context, settings)
-            val bgIcon = renderCookieBackdrop(
+            val bitmap = renderCookieMedallion(
                 w = w.coerceAtMost(540),
                 h = h.coerceAtMost(540),
-                fillColor = scheme.primaryContainer.toArgb(),
-                rimColor = scheme.primary.copy(alpha = 0.22f).toArgb(),
+                scheme = scheme,
             )
             val views = RemoteViews(context.packageName, R.layout.widget_stacked_clock)
-            views.setImageViewIcon(R.id.shape_bg, bgIcon)
-            views.setTextViewTextSize(R.id.clock_hour, android.util.TypedValue.COMPLEX_UNIT_DIP, digitDp)
-            views.setTextViewTextSize(R.id.clock_minute, android.util.TypedValue.COMPLEX_UNIT_DIP, digitDp)
-            views.setTextViewTextSize(R.id.clock_date, android.util.TypedValue.COMPLEX_UNIT_DIP, metaDp)
-            views.setTextViewTextSize(R.id.clock_alarm, android.util.TypedValue.COMPLEX_UNIT_DIP, metaDp)
-            views.setTextColor(R.id.clock_hour, scheme.onPrimaryContainer.toArgb())
-            views.setTextColor(R.id.clock_minute, scheme.tertiary.toArgb())
-            views.setTextColor(R.id.clock_date, scheme.onPrimaryContainer.copy(alpha = 0.78f).toArgb())
+            views.setImageViewIcon(R.id.shape_bg, bitmap.toLosslessIcon())
+            views.setTextViewTextSize(R.id.clock_hour, TypedValue.COMPLEX_UNIT_DIP, digitDp)
+            views.setTextViewTextSize(R.id.clock_minute, TypedValue.COMPLEX_UNIT_DIP, digitDp)
+            views.setTextViewTextSize(R.id.clock_date, TypedValue.COMPLEX_UNIT_DIP, metaDp)
+            views.setTextViewTextSize(R.id.clock_alarm, TypedValue.COMPLEX_UNIT_DIP, metaDp)
+            val containerBg = scheme.primaryContainer.toArgb()
+            val primaryInk = scheme.onPrimaryContainer.toArgb()
+            val minuteInk = WidgetRenderUtils.ensureContrastOn(
+                scheme.tertiary.toArgb(), containerBg, primaryInk, minRatio = 4.3f,
+            )
+
+            views.setTextColor(R.id.clock_hour, primaryInk)
+            views.setTextColor(R.id.clock_minute, minuteInk)
+            views.setTextColor(R.id.clock_date, withAlpha(primaryInk, 0.80f))
 
             if (next != null) {
                 val use24h = DateFormat.is24HourFormat(context)
                 val tag = formatHorizonTag(next.second.toLocalTime(), use24h)
                 views.setViewVisibility(R.id.clock_alarm, View.VISIBLE)
                 views.setTextViewText(R.id.clock_alarm, "· $tag")
-                views.setTextColor(R.id.clock_alarm, scheme.tertiary.toArgb())
+                views.setTextColor(R.id.clock_alarm, minuteInk)
             } else {
                 views.setViewVisibility(R.id.clock_alarm, View.GONE)
             }
@@ -192,10 +173,11 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun renderCookieBackdrop(w: Int, h: Int, fillColor: Int, rimColor: Int): Icon {
+        internal fun renderCookieMedallion(w: Int, h: Int, scheme: ColorScheme): Bitmap {
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            val pad = minOf(w, h) * 0.03f
+            val minDim = minOf(w, h).toFloat()
+            val pad = minDim * 0.03f
             val path = MaterialShapes.Cookie12Sided.fillRect(
                 l = pad,
                 t = pad,
@@ -203,31 +185,69 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
                 b = h - pad,
                 uniform = true,
             )
+
+            val baseFill = scheme.primaryContainer.toArgb()
+            val topHighlight = blendArgb(baseFill, scheme.surface.toArgb(), 0.14f)
+            val bottomDepth = blendArgb(baseFill, scheme.primary.toArgb(), 0.12f)
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL
-                color = fillColor
-            }
-            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = minOf(w, h) * 0.018f
-                color = rimColor
+                shader = LinearGradient(
+                    0f, pad, 0f, h - pad,
+                    topHighlight, bottomDepth,
+                    Shader.TileMode.CLAMP,
+                )
             }
             canvas.drawPath(path, fillPaint)
-            canvas.drawPath(path, rimPaint)
-            return bitmap.toLosslessIcon()
-        }
 
-        private fun Bitmap.toLosslessIcon(): Icon {
-            val out = ByteArrayOutputStream(32 * 1024)
-            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSLESS
-            } else {
-                @Suppress("DEPRECATION")
-                Bitmap.CompressFormat.WEBP
+            // Subtle inner concentric hairline ring + scallop constellation pips (skip 6 o'clock
+            // so the bottom date/alarm aperture sits in pure clean breathing room).
+            val cx = w / 2f
+            val cy = h / 2f
+            val ringR = minDim * 0.395f
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
             }
-            compress(format, 100, out)
-            val bytes = out.toByteArray()
-            return Icon.createWithData(bytes, 0, bytes.size)
+            val dotR = (minDim * 0.0115f).coerceAtLeast(1.8f)
+            val accentDot = WidgetRenderUtils.ensureContrastOn(
+                scheme.tertiary.toArgb(), baseFill, scheme.onPrimaryContainer.toArgb(), minRatio = 3.2f,
+            )
+            for (i in 0 until 12) {
+                if (i == 6) continue
+                val angle = (i * 30.0 - 90.0) * PI / 180.0
+                val dx = cx + (ringR * cos(angle)).toFloat()
+                val dy = cy + (ringR * sin(angle)).toFloat()
+                val r = if (i % 3 == 0) dotR * 1.45f else dotR
+                dotPaint.color = withAlpha(
+                    if (i % 3 == 0) accentDot else scheme.onPrimaryContainer.toArgb(),
+                    if (i % 3 == 0) 0.45f else 0.22f,
+                )
+                canvas.drawCircle(dx, dy, r, dotPaint)
+            }
+
+            // Crisp outer bezel rim + subtle inner specular edge.
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = minDim * 0.016f
+                color = withAlpha(scheme.primary.toArgb(), 0.28f)
+            }
+            canvas.drawPath(path, rimPaint)
+
+            // Subtle tonal pill anchor behind the bottom date/alarm line.
+            val pillW = minDim * 0.48f
+            val pillH = minDim * 0.105f
+            val pillTop = cy + minDim * 0.22f
+            val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = withAlpha(scheme.onPrimaryContainer.toArgb(), 0.08f)
+            }
+            canvas.drawRoundRect(
+                RectF(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH),
+                pillH / 2f,
+                pillH / 2f,
+                pillPaint,
+            )
+
+            return bitmap
         }
     }
 }
