@@ -381,5 +381,46 @@ class SamayFeaturesTest {
             app.materialclock.data.WidgetPreset.entries.map { it.config }.toSet().size,
         )
     }
+
+    @Test
+    fun timerKeepScreenOnAppliesOnlyWhenRunningWithinThreeMinutes() {
+        val nowMs = 1_000_000L
+        val exact3m = ClockTimer(
+            id = 1L,
+            label = "Tea",
+            total = Duration.ofMinutes(3),
+            state = TimerState.RUNNING,
+            deadlineElapsedMillis = nowMs + 180_000L,
+        )
+        val over3m = ClockTimer(
+            id = 2L,
+            label = "Pasta",
+            total = Duration.ofMinutes(10),
+            state = TimerState.RUNNING,
+            deadlineElapsedMillis = nowMs + 181_000L,
+        )
+        val paused2m = ClockTimer(
+            id = 3L,
+            label = "Paused",
+            total = Duration.ofMinutes(2),
+            state = TimerState.PAUSED,
+            pausedRemaining = Duration.ofMinutes(2),
+        )
+        val expired = ClockTimer(
+            id = 4L,
+            label = "Done",
+            total = Duration.ofMinutes(1),
+            state = TimerState.RUNNING,
+            deadlineElapsedMillis = nowMs,
+        )
+
+        assertEquals(true, shouldKeepScreenOnForTimers(listOf(exact3m), nowMs))
+        assertEquals(false, shouldKeepScreenOnForTimers(listOf(over3m), nowMs))
+        assertEquals(false, shouldKeepScreenOnForTimers(listOf(paused2m), nowMs))
+        assertEquals(false, shouldKeepScreenOnForTimers(listOf(expired), nowMs))
+        assertEquals(false, shouldKeepScreenOnForTimers(emptyList(), nowMs))
+        // If both a long timer and a short timer run simultaneously, keep screen on for the short one.
+        assertEquals(true, shouldKeepScreenOnForTimers(listOf(over3m, exact3m), nowMs))
+    }
 }
 

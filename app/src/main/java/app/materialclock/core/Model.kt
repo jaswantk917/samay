@@ -195,6 +195,23 @@ data class ClockTimer(
     }
 }
 
+/** Threshold under which viewing a running timer keeps the screen awake (3 minutes). */
+const val TIMER_KEEP_AWAKE_MAX_MILLIS: Long = 3L * 60L * 1000L
+
+/**
+ * Returns true while any running timer has between 1 ms and [maxRemainingMillis] (default 3 min)
+ * left — keeps short timers awake on the counter while letting longer stretches sleep normally.
+ */
+fun shouldKeepScreenOnForTimers(
+    timers: List<ClockTimer>,
+    nowElapsedMillis: Long,
+    maxRemainingMillis: Long = TIMER_KEEP_AWAKE_MAX_MILLIS,
+): Boolean = timers.any { timer ->
+    if (timer.state != TimerState.RUNNING) return@any false
+    val remMs = timer.deadlineElapsedMillis - nowElapsedMillis
+    remMs in 1L..maxRemainingMillis
+}
+
 /** One completed lap: its own split, and the total elapsed at the moment it was taken. */
 data class Lap(val index: Int, val split: Duration, val total: Duration)
 

@@ -337,8 +337,21 @@ fun ClockApp(
                             }
 
                             Tab.TIMERS -> {
+                                val isTimersVisible = tab == Tab.TIMERS
                                 val hasRunning = timers.any { it.state == TimerState.RUNNING }
-                                val now by rememberElapsedTicker(active = hasRunning)
+                                val now by rememberElapsedTicker(active = hasRunning && isTimersVisible)
+                                val view = androidx.compose.ui.platform.LocalView.current
+                                val keepScreenOn = isTimersVisible && app.materialclock.core.shouldKeepScreenOnForTimers(timers, now)
+                                androidx.compose.runtime.DisposableEffect(view, keepScreenOn) {
+                                    if (keepScreenOn) {
+                                        view.keepScreenOn = true
+                                    }
+                                    onDispose {
+                                        if (keepScreenOn) {
+                                            view.keepScreenOn = false
+                                        }
+                                    }
+                                }
                                 TimersScreen(
                                     timers = timers,
                                     adding = addingTimer,
