@@ -611,30 +611,38 @@ internal fun WidgetMiniPreview(kind: WidgetKind, modifier: Modifier = Modifier) 
                     val midY = size.height / 2f
                     val frac = 0.64f
                     val splitX = size.width * frac
-                    drawLine(
-                        outlineVariant.copy(alpha = 0.5f),
-                        Offset(splitX, midY),
-                        Offset(size.width, midY),
-                        strokeWidth = 2.6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
+                    val gap = 6.dp.toPx()
+                    if (splitX + gap < size.width) {
+                        drawLine(
+                            outlineVariant.copy(alpha = 0.5f),
+                            Offset(splitX + gap, midY),
+                            Offset(size.width, midY),
+                            strokeWidth = 2.4.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
                     val wave = Path()
-                    val steps = 36
-                    var endY = midY
+                    val steps = 40
+                    val wavelength = size.width / 4.8f
+                    fun smooth(v: Float): Float {
+                        val c = v.coerceIn(0f, 1f)
+                        return c * c * (3f - 2f * c)
+                    }
                     for (i in 0..steps) {
                         val t = i.toFloat() / steps
                         val x = splitX * t
-                        val y = midY + sin(t * 4.0 * PI).toFloat() * 3.dp.toPx()
+                        val distTip = splitX - x
+                        val env = smooth(distTip / 6.dp.toPx()) * smooth(x / 4.dp.toPx())
+                        val y = midY - sin(distTip / wavelength * 2.0 * PI).toFloat() * 2.8.dp.toPx() * env
                         if (i == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
-                        endY = y
                     }
                     drawPath(
                         wave,
                         Brush.horizontalGradient(listOf(primary, tertiary)),
-                        style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        style = Stroke(2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
-                    drawCircle(tertiary.copy(alpha = 0.28f), 6.dp.toPx(), Offset(splitX, endY))
-                    drawCircle(tertiary, 3.2.dp.toPx(), Offset(splitX, endY))
+                    drawCircle(tertiary.copy(alpha = 0.28f), 5.5.dp.toPx(), Offset(splitX, midY))
+                    drawCircle(tertiary, 3.dp.toPx(), Offset(splitX, midY))
                 }
             }
         }

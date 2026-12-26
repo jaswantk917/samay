@@ -138,9 +138,11 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             val metaDp = (minDimDp * 0.064f).coerceIn(8.5f, 12.5f)
 
             val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+            val (cw, ch, _) = WidgetRenderUtils.capBitmapSize(w, h, density, maxEdgePx = 560)
             val bitmap = renderCookieMedallion(
-                w = w.coerceAtMost(540),
-                h = h.coerceAtMost(540),
+                w = cw,
+                h = ch,
                 scheme = scheme,
             )
             val views = RemoteViews(context.packageName, R.layout.widget_stacked_clock)

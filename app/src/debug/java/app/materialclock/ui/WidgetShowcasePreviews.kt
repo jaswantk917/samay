@@ -115,6 +115,60 @@ fun WidgetRealCanvasesDark() {
     WidgetRealCanvasesBoard(darkMode = DarkMode.DARK)
 }
 
+@Preview(name = "DayProgress_MultiTime_Verify", device = "spec:width=412dp,height=740dp,dpi=420", showBackground = true)
+@Composable
+fun DayProgressVerifyDark() {
+    val settings = ClockSettings(theme = ThemeSettings(palette = Palette.CONCEPT, darkMode = DarkMode.DARK))
+    ClockTheme(settings.theme) {
+        val context = LocalContext.current
+        val scheme = MaterialTheme.colorScheme
+        val density = LocalDensity.current.density
+        val times = listOf(
+            LocalTime.of(6, 15) to "6:15",
+            LocalTime.of(9, 55) to "9:55",
+            LocalTime.of(15, 25) to "3:25",
+            LocalTime.of(21, 40) to "9:40",
+        )
+        Surface(color = scheme.surface, modifier = Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                times.forEach { (t, clockTxt) ->
+                    val snap = DayProgressWidgetProvider.computeDaySnapshot(t)
+                    val bmp = remember(t) {
+                        DayProgressWidgetProvider.renderWideWaveBackdrop(
+                            context, scheme, snap, use24h = false,
+                            w = (372 * density).roundToInt(),
+                            h = (152 * density).roundToInt(),
+                            dp = density,
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(152.dp)) {
+                        Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("${snap.phase} · ${snap.remainingLabel}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = scheme.onSurfaceVariant)
+                                Text("${snap.percent}% of day", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(clockTxt, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = scheme.primary)
+                                Box(Modifier.clip(CircleShape).background(scheme.tertiaryContainer).padding(horizontal = 9.dp, vertical = 2.dp)) {
+                                    Text("Sat, Dec 26", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scheme.onTertiaryContainer)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun WidgetRealCanvasesBoard(darkMode: DarkMode) {
     val settings = ClockSettings(theme = ThemeSettings(palette = Palette.CONCEPT, darkMode = darkMode))

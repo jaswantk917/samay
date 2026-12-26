@@ -46,11 +46,14 @@ internal data class DayProgressSnapshot(
     val phase: String,
     val isDaylight: Boolean,
 ) {
+    /** Coarse remaining hours so it never contradicts the live minute TextClock between 30m ticks. */
     val remainingLabel: String
-        get() = when {
-            remainingHours > 0 && remainingMinutes > 0 -> "${remainingHours}h ${remainingMinutes}m left"
-            remainingHours > 0 -> "${remainingHours}h left"
-            else -> "${remainingMinutes}m left"
+        get() {
+            val roundedHours = ((remainingHours * 60 + remainingMinutes + 30) / 60).coerceAtLeast(0)
+            return when {
+                roundedHours >= 1 -> "~${roundedHours}h left"
+                else -> "<1h left"
+            }
         }
 }
 
@@ -59,8 +62,8 @@ internal data class DayProgressSnapshot(
  * solar ring when resized compact!).
  *
  * Plots how much of today has elapsed with an expressive M3 wavy progress ribbon (wide) or
- * glowing radial arc (compact), a live sun/moon beacon at the current minute, poetic day phase,
- * remaining daylight hours, and a live zero-wakeup `TextClock`.
+ * glowing radial arc (compact), a live sun/moon beacon anchored dead-center on the track
+ * centerline, poetic day phase, live date pill, and a live zero-wakeup `TextClock`.
  */
 class DayProgressWidgetProvider : AppWidgetProvider() {
 
@@ -214,25 +217,24 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.wide_header, View.VISIBLE)
                 views.setViewVisibility(R.id.compact_center, View.GONE)
-                val phaseDp = (hDp * 0.082f).coerceIn(10f, 12.5f)
+                val phaseDp = (hDp * 0.080f).coerceIn(10f, 12.5f)
                 val heroDp = (minOf(wDp * 0.095f, hDp * 0.175f)).coerceIn(18f, 26f)
                 val clockDp = (minOf(wDp * 0.088f, hDp * 0.165f)).coerceIn(16f, 24f)
-                val remDp = (hDp * 0.076f).coerceIn(9.5f, 11.5f)
+                val pillDp = (hDp * 0.074f).coerceIn(9.5f, 11.5f)
 
                 views.setTextViewTextSize(R.id.day_phase, TypedValue.COMPLEX_UNIT_DIP, phaseDp)
                 views.setTextViewTextSize(R.id.day_percent, TypedValue.COMPLEX_UNIT_DIP, heroDp)
                 views.setTextViewTextSize(R.id.day_clock, TypedValue.COMPLEX_UNIT_DIP, clockDp)
-                views.setTextViewTextSize(R.id.day_remaining, TypedValue.COMPLEX_UNIT_DIP, remDp)
+                views.setTextViewTextSize(R.id.day_date_pill, TypedValue.COMPLEX_UNIT_DIP, pillDp)
 
                 views.setTextColor(R.id.day_phase, scheme.onSurfaceVariant.toArgb())
                 views.setTextColor(R.id.day_percent, scheme.onSurface.toArgb())
                 views.setTextColor(R.id.day_clock, scheme.primary.toArgb())
-                views.setTextColor(R.id.day_remaining, scheme.onTertiaryContainer.toArgb())
+                views.setTextColor(R.id.day_date_pill, scheme.onTertiaryContainer.toArgb())
                 views.setInt(R.id.day_remaining_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
 
-                views.setTextViewText(R.id.day_phase, snap.phase)
+                views.setTextViewText(R.id.day_phase, "${snap.phase} · ${snap.remainingLabel}")
                 views.setTextViewText(R.id.day_percent, "${snap.percent}% of day")
-                views.setTextViewText(R.id.day_remaining, snap.remainingLabel)
             }
             return views
         }
@@ -278,42 +280,55 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
                 },
             )
 
-            // Wavy expressive solar ribbon along the lower band.
+            // Expressive M3 wavy solar ribbon anchored dead-center on waveY at both start & beacon.
             val padH = 18f * dp
-            val trackW = (wf - padH * 2f).coerceAtLeast(40f * dp)
-            val waveY = hf * 0.67f
-            val amp = (hf * 0.052f).coerceIn(3.5f * dp, 7.5f * dp)
-            val cycles = 5.5f
+            val startX = padH
+            val endX = (wf - padH).coerceAtLeast(startX + 40f * dp)
+            val trackW = endX - startX
+            val waveY = hf * 0.63f
+            val amp = (hf * 0.050f).coerceIn(3.5f * dp, 7.0f * dp)
             val frac = snap.fraction.coerceIn(0.02f, 0.98f)
-            val splitX = padH + trackW * frac
+            val splitX = startX + trackW * frac
 
-            // Remaining muted smooth track.
-            val remainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 4.5f * dp
-                strokeCap = Paint.Cap.ROUND
-                color = withAlpha(scheme.outlineVariant.toArgb(), 0.44f)
+            // Remaining muted straight track starts cleanly after an M3 Expressive stop-gap so it
+            // never collides with or kinks against the glowing beacon.
+            val beaconGap = 11.5f * dp
+            val remainStart = splitX + beaconGap
+            if (remainStart < endX - 2f * dp) {
+                val remainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.2f * dp
+                    strokeCap = Paint.Cap.ROUND
+                    color = withAlpha(scheme.outlineVariant.toArgb(), 0.44f)
+                }
+                canvas.drawLine(remainStart, waveY, endX, waveY, remainPaint)
             }
-            canvas.drawLine(splitX, waveY, padH + trackW, waveY, remainPaint)
 
-            // Elapsed undulating M3 wavy progress ribbon.
-            val steps = 80
+            // Elapsed undulating sine wave phase-locked at splitX with smoothstep end tapering:
+            // guaranteed to meet (splitX, waveY) horizontally with zero discontinuity at any %.
+            val wavelength = (trackW / 5.5f).coerceAtLeast(28f * dp)
+            val steps = 96
             val wavePath = Path()
-            var endWaveY = waveY
+            fun smoothstep(v: Float): Float {
+                val c = v.coerceIn(0f, 1f)
+                return c * c * (3f - 2f * c)
+            }
             for (i in 0..steps) {
                 val t = i.toFloat() / steps
-                val x = padH + trackW * frac * t
-                val y = waveY + sin(t * frac * cycles * 2.0 * PI).toFloat() * amp
+                val x = startX + (splitX - startX) * t
+                val distTip = splitX - x
+                val distStart = x - startX
+                val env = smoothstep(distTip / (14f * dp)) * smoothstep(distStart / (8f * dp))
+                val y = waveY - sin(distTip / wavelength * 2.0 * PI).toFloat() * amp * env
                 if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-                endWaveY = y
             }
 
-            // Soft aura behind wavy ribbon.
+            // Soft ambient aura behind wavy ribbon.
             canvas.drawPath(
                 wavePath,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 12f * dp
+                    strokeWidth = 11.5f * dp
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                     color = withAlpha(scheme.tertiary.toArgb(), 0.16f)
@@ -324,11 +339,11 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
                 wavePath,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 5f * dp
+                    strokeWidth = 4.8f * dp
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                     shader = LinearGradient(
-                        padH, 0f, splitX.coerceAtLeast(padH + 1f), 0f,
+                        startX, 0f, splitX.coerceAtLeast(startX + 1f), 0f,
                         scheme.primary.toArgb(),
                         scheme.tertiary.toArgb(),
                         Shader.TileMode.CLAMP,
@@ -336,24 +351,28 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
                 },
             )
 
-            // Glowing sun/moon beacon right at the tip of the wave.
-            drawBeacon(canvas, splitX, endWaveY, snap.isDaylight, scheme, dp)
+            // Glowing beacon locked dead-center on (splitX, waveY).
+            drawBeacon(canvas, splitX, waveY, snap.isDaylight, scheme, dp)
 
-            // Bottom cardinal timeline markers: 12a · 6a · 12p · 6p · 12a.
+            // Bottom cardinal timeline markers flush-aligned with startX and endX.
             val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = loadTypeface(context, bold = false)
                 textSize = 9.5f * dp
-                color = withAlpha(scheme.onSurfaceVariant.toArgb(), 0.70f)
-                textAlign = Paint.Align.CENTER
+                color = withAlpha(scheme.onSurfaceVariant.toArgb(), 0.72f)
             }
-            val axisY = hf - 10f * dp
+            val axisY = hf - 11f * dp
             val labels = if (use24h) {
                 listOf(0f to "00", 0.25f to "06", 0.50f to "12", 0.75f to "18", 1f to "24")
             } else {
                 listOf(0f to "12a", 0.25f to "6a", 0.50f to "12p", 0.75f to "6p", 1f to "12a")
             }
-            labels.forEach { (f, text) ->
-                val x = (padH + trackW * f).coerceIn(padH + 8f * dp, padH + trackW - 8f * dp)
+            labels.forEachIndexed { idx, (f, text) ->
+                axisPaint.textAlign = when (idx) {
+                    0 -> Paint.Align.LEFT
+                    labels.lastIndex -> Paint.Align.RIGHT
+                    else -> Paint.Align.CENTER
+                }
+                val x = startX + trackW * f
                 canvas.drawText(text, x, axisY, axisPaint)
             }
 

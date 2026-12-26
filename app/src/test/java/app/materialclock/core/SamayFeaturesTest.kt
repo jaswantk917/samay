@@ -326,16 +326,16 @@ class SamayFeaturesTest {
         assertEquals(33, morning.percent)
         assertEquals("Morning", morning.phase)
         assertEquals(true, morning.isDaylight)
-        assertEquals("16h left", morning.remainingLabel)
+        assertEquals("~16h left", morning.remainingLabel)
 
         val golden = app.materialclock.widget.DayProgressWidgetProvider.computeDaySnapshot(LocalTime.of(17, 30))
         assertEquals("Golden hour", golden.phase)
-        assertEquals("6h 30m left", golden.remainingLabel)
+        assertEquals("~7h left", golden.remainingLabel)
 
         val lateNight = app.materialclock.widget.DayProgressWidgetProvider.computeDaySnapshot(LocalTime.of(23, 45))
         assertEquals("Night", lateNight.phase)
         assertEquals(false, lateNight.isDaylight)
-        assertEquals("15m left", lateNight.remainingLabel)
+        assertEquals("<1h left", lateNight.remainingLabel)
     }
 
     @Test
