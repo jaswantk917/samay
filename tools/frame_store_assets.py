@@ -72,10 +72,11 @@ def _draw_capsule(draw: ImageDraw.ImageDraw, x0: float, y0: float, x1: float, y1
 def render_app_icon_rgba(size: int, bg_rgb: tuple[int, int, int] = WHITE, rounded_radius: int = 0) -> Image.Image:
     """
     Exact supersampled render of Samay's launcher icon geometry (ic_launcher_foreground.xml):
-      source 200x200 frame (maps 1:1 to 72dp visible icon viewport):
-        back disc:   center (99.0, 109.0), r 59.0, flat #BBE2FE
-        front disc:  center (99.5, 93.5),  r 61.5, vertical linear gradient #3186FF -> #949DFF
-                     clamped from y=58 to y=152
+      source 200x200 frame (maps 1:1 to 72dp visible icon viewport, optically centered via
+      blurred perceptual Center-of-Weight so front blue disc sits balanced instead of high):
+        back disc:   center (100.0, 116.0), r 59.0, flat #BBE2FE
+        front disc:  center (100.5, 100.5), r 61.5, vertical linear gradient #3186FF -> #949DFF
+                     clamped from y=65 to y=159
         hour hand:   4:00 (+30 deg), len 0.45*r, width 0.20*r, #C9E2FF
         minute hand: 12:00 (-90 deg), len 0.68*r, width 0.16*r, #FFFFFF
     """
@@ -87,12 +88,12 @@ def render_app_icon_rgba(size: int, bg_rgb: tuple[int, int, int] = WHITE, rounde
     draw = ImageDraw.Draw(canvas)
 
     # Back disc (#BBE2FE)
-    bx, by, br = 99.0 * scale, 109.0 * scale, 59.0 * scale
+    bx, by, br = 100.0 * scale, 116.0 * scale, 59.0 * scale
     draw.ellipse([bx - br, by - br, bx + br, by + br], fill=(0xBB, 0xE2, 0xFE, 255))
 
     # Front disc with clamped linear vertical gradient (#3186FF -> #949DFF)
-    fx, fy, fr = 99.5 * scale, 93.5 * scale, 61.5 * scale
-    y0, y1 = 58.0 * scale, 152.0 * scale
+    fx, fy, fr = 100.5 * scale, 100.5 * scale, 61.5 * scale
+    y0, y1 = 65.0 * scale, 159.0 * scale
     grad = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(grad)
     c_top = (0x31, 0x86, 0xFF)

@@ -1,0 +1,1 @@
+Optically centered the app icon so the clock face sits cleanly balanced inside both square and circular launcher masks.

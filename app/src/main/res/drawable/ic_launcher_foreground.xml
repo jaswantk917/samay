@@ -20,19 +20,19 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Back disc first: the front one has to sit on top of it. -->
+    <!-- Back disc first: shifted optically down (+7.0/200 = +2.52dp, +1.0/200 = +0.36dp) so perceptual CoM lands on (54, 54). -->
     <path
         android:fillColor="#BBE2FE"
-        android:pathData="M53.64,57.24 m-21.24,0 a21.24,21.24 0 1,0 42.48,0 a21.24,21.24 0 1,0 -42.48,0 Z" />
+        android:pathData="M54.00,59.76 m-21.24,0 a21.24,21.24 0 1,0 42.48,0 a21.24,21.24 0 1,0 -42.48,0 Z" />
 
-    <path android:pathData="M53.82,51.66 m-22.14,0 a22.14,22.14 0 1,0 44.28,0 a22.14,22.14 0 1,0 -44.28,0 Z">
+    <path android:pathData="M54.18,54.18 m-22.14,0 a22.14,22.14 0 1,0 44.28,0 a22.14,22.14 0 1,0 -44.28,0 Z">
         <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="54"
-                android:startY="38.88"
-                android:endX="54"
-                android:endY="72.72"
+                android:startX="54.18"
+                android:startY="41.40"
+                android:endX="54.18"
+                android:endY="75.24"
                 android:tileMode="clamp">
                 <item android:offset="0" android:color="#3186FF" />
                 <item android:offset="1" android:color="#949DFF" />
@@ -42,14 +42,14 @@
 
     <!-- Hour hand (4:00, soft ice blue echoing the back disc) -->
     <path
-        android:pathData="M53.82,51.66 L62.45,56.64"
+        android:pathData="M54.18,54.18 L62.81,59.16"
         android:strokeWidth="4.43"
         android:strokeColor="#C9E2FF"
         android:strokeLineCap="round" />
 
     <!-- Minute hand (12:00, crisp white) -->
     <path
-        android:pathData="M53.82,51.66 L53.82,36.60"
+        android:pathData="M54.18,54.18 L54.18,39.12"
         android:strokeWidth="3.54"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round" />
