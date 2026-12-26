@@ -142,6 +142,11 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(180f, 100f, renderWidthDp = 216f, renderHeightDp = 138f),
+            ResponsiveBreakpoint(280f, 130f, renderWidthDp = 310f, renderHeightDp = 158f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -151,7 +156,14 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 280, 150, minPx = 140) { wPx, hPx, _, _ ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 280,
+                    defaultHeightDp = 150,
+                    minPx = 140,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, _, _ ->
                     renderOne(context, settings, alarms, now, wPx, hPx, density, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -168,12 +180,13 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             density: Float,
             theme: WidgetThemeConfig? = null,
         ): RemoteViews {
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 960)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             drawHorizonBitmap(context, canvas, settings, alarms, now, w.toFloat(), h.toFloat(), dp, theme)
 
             val views = RemoteViews(context.packageName, R.layout.widget_horizon)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 26f)
             views.setImageViewIcon(R.id.horizon_image, bitmap.toLosslessIcon(48 * 1024))
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
             return views

@@ -157,6 +157,11 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(140f, 80f, renderWidthDp = 176f, renderHeightDp = 112f),
+            ResponsiveBreakpoint(215f, 125f, renderWidthDp = 240f, renderHeightDp = 146f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -165,7 +170,13 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 220, 140) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 220,
+                    defaultHeightDp = 140,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     render(context, settings, next, now, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -185,18 +196,15 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 680)
             val backdrop = renderCardBackdrop(context, scheme, next, now, w, h, dp)
 
             val views = RemoteViews(context.packageName, R.layout.widget_next_alarm)
-            views.setImageViewIcon(R.id.card_bg, backdrop.toLosslessIcon())
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 26f)
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
 
             val timeDp = (minOf(wDp * 0.16f, hDp * 0.225f)).coerceIn(20f, 32f)
             val metaDp = (hDp * 0.084f).coerceIn(10f, 12.5f)
-            views.setTextViewTextSize(R.id.alarm_meta, TypedValue.COMPLEX_UNIT_DIP, metaDp)
-            views.setTextViewTextSize(R.id.alarm_time, TypedValue.COMPLEX_UNIT_DIP, timeDp)
-            views.setTextViewTextSize(R.id.alarm_sub, TypedValue.COMPLEX_UNIT_DIP, metaDp)
 
             if (next != null) {
                 val (alarm, at) = next
@@ -205,6 +213,12 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                 // Inverted punch-out pill guarantees >= 7:1 contrast on tertiaryContainer in both Light & Dark.
                 val pillColor = inkColor
                 val onPillColor = scheme.tertiaryContainer.toArgb()
+
+                views.setImageViewIcon(R.id.alarm_active_bg, backdrop.toLosslessIcon())
+                views.setDisplayedChild(R.id.alarm_state_flipper, 0)
+                views.setTextViewTextSize(R.id.alarm_meta, TypedValue.COMPLEX_UNIT_DIP, metaDp)
+                views.setTextViewTextSize(R.id.alarm_time, TypedValue.COMPLEX_UNIT_DIP, timeDp)
+                views.setTextViewTextSize(R.id.alarm_sub, TypedValue.COMPLEX_UNIT_DIP, metaDp)
 
                 views.setInt(R.id.alarm_icon, "setColorFilter", inkColor)
                 views.setTextColor(R.id.alarm_meta, subInk)
@@ -223,7 +237,6 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                     "Rings in ${humanUntil(now, at)}"
                 }
                 views.setTextViewText(R.id.alarm_sub, sub)
-                views.setViewVisibility(R.id.bottom_strip_spacer, View.VISIBLE)
 
                 if (!alarm.isOneShot) {
                     views.setViewVisibility(R.id.skip_btn, View.VISIBLE)
@@ -240,16 +253,16 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                 val inkColor = scheme.onSurface.toArgb()
                 val subInk = scheme.onSurfaceVariant.toArgb()
 
-                views.setInt(R.id.alarm_icon, "setColorFilter", subInk)
-                views.setTextColor(R.id.alarm_meta, subInk)
-                views.setTextColor(R.id.alarm_time, inkColor)
-                views.setTextColor(R.id.alarm_sub, subInk)
+                views.setImageViewIcon(R.id.alarm_quiet_bg, backdrop.toLosslessIcon())
+                views.setDisplayedChild(R.id.alarm_state_flipper, 1)
+                views.setTextViewTextSize(R.id.quiet_meta, TypedValue.COMPLEX_UNIT_DIP, metaDp)
+                views.setTextViewTextSize(R.id.quiet_title, TypedValue.COMPLEX_UNIT_DIP, timeDp)
+                views.setTextViewTextSize(R.id.quiet_sub, TypedValue.COMPLEX_UNIT_DIP, metaDp)
 
-                views.setTextViewText(R.id.alarm_meta, "Alarms")
-                views.setTextViewText(R.id.alarm_time, "All quiet")
-                views.setTextViewText(R.id.alarm_sub, "Tap to set an alarm")
-                views.setViewVisibility(R.id.skip_btn, View.GONE)
-                views.setViewVisibility(R.id.bottom_strip_spacer, View.GONE)
+                views.setInt(R.id.quiet_icon, "setColorFilter", subInk)
+                views.setTextColor(R.id.quiet_meta, subInk)
+                views.setTextColor(R.id.quiet_title, inkColor)
+                views.setTextColor(R.id.quiet_sub, subInk)
             }
             return views
         }

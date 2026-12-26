@@ -178,6 +178,11 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(115f, 110f, renderWidthDp = 158f, renderHeightDp = 158f),
+            ResponsiveBreakpoint(225f, 110f, renderWidthDp = 290f, renderHeightDp = 148f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -185,7 +190,13 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 290, 148) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 290,
+                    defaultHeightDp = 148,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     renderOne(context, settings, now, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -204,10 +215,11 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 880)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 740)
             val snap = computeDaySnapshot(now)
             val compact = wDp < hDp * 1.25f
             val use24h = DateFormat.is24HourFormat(context)
+            val pulseColor = if (snap.isDaylight) scheme.tertiary.toArgb() else scheme.primary.toArgb()
 
             val bitmap = if (compact) {
                 renderCompactRingBackdrop(scheme, snap, w, h, dp)
@@ -216,12 +228,12 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
             }
 
             val views = RemoteViews(context.packageName, R.layout.widget_day_progress)
-            views.setImageViewIcon(R.id.day_bg, bitmap.toLosslessIcon(44 * 1024))
+            WidgetRenderUtils.applyLaunchMorphOutline(views, if (compact) 28f else 26f)
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
 
             if (compact) {
-                views.setViewVisibility(R.id.wide_header, View.GONE)
-                views.setViewVisibility(R.id.compact_center, View.VISIBLE)
+                views.setImageViewIcon(R.id.day_compact_bg, bitmap.toLosslessIcon(40 * 1024))
+                views.setDisplayedChild(R.id.day_mode_flipper, 1)
                 val minDim = minOf(wDp, hDp)
                 val clockDp = (minDim * 0.19f).coerceIn(18f, 34f)
                 val pctDp = (minDim * 0.088f).coerceIn(9.5f, 13f)
@@ -230,9 +242,10 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.compact_clock, scheme.onSurface.toArgb())
                 views.setTextColor(R.id.compact_pct, scheme.tertiary.toArgb())
                 views.setTextViewText(R.id.compact_pct, "${snap.percent}% · ${snap.phase}")
+                WidgetRenderUtils.tintLivePulse(views, R.id.day_compact_pulse, pulseColor)
             } else {
-                views.setViewVisibility(R.id.wide_header, View.VISIBLE)
-                views.setViewVisibility(R.id.compact_center, View.GONE)
+                views.setImageViewIcon(R.id.day_wide_bg, bitmap.toLosslessIcon(44 * 1024))
+                views.setDisplayedChild(R.id.day_mode_flipper, 0)
                 val phaseDp = (hDp * 0.080f).coerceIn(10f, 12.5f)
                 val heroDp = (minOf(wDp * 0.095f, hDp * 0.175f)).coerceIn(18f, 26f)
                 val clockDp = (minOf(wDp * 0.088f, hDp * 0.165f)).coerceIn(16f, 24f)
@@ -248,6 +261,7 @@ class DayProgressWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.day_clock, scheme.primary.toArgb())
                 views.setTextColor(R.id.day_date_pill, scheme.onTertiaryContainer.toArgb())
                 views.setInt(R.id.day_remaining_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
+                WidgetRenderUtils.tintLivePulse(views, R.id.day_live_pulse, pulseColor)
 
                 views.setTextViewText(R.id.day_phase, "${snap.phase} · ${snap.remainingLabel}")
                 views.setTextViewText(R.id.day_percent, "${snap.percent}% of day")

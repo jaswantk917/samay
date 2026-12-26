@@ -4,108 +4,211 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/card_bg"
+    <!-- Pixel Launcher open/close shared-element morph anchor -->
+    <FrameLayout
+        android:id="@android:id/background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:src="@drawable/widget_card_bg"
-        android:scaleType="fitXY"
-        android:importantForAccessibility="no" />
+        android:background="@android:color/transparent"
+        android:clipToOutline="true" />
 
-    <LinearLayout
+    <!-- Smoothly animates between Armed Alarm Beacon (0) and Serene All Quiet (1) -->
+    <ViewFlipper
+        android:id="@+id/alarm_state_flipper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="10dp"
-        android:gravity="top">
+        android:autoStart="false"
+        android:animateFirstView="false"
+        android:inAnimation="@anim/widget_state_in"
+        android:outAnimation="@anim/widget_state_out">
 
-        <LinearLayout
+        <!-- Child 0: Armed next alarm -->
+        <FrameLayout
+            android:id="@+id/alarm_active_page"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:layout_height="match_parent">
 
             <ImageView
-                android:id="@+id/alarm_icon"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:src="@drawable/ic_stat_alarm"
+                android:id="@+id/alarm_active_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/widget_card_bg"
+                android:scaleType="fitXY"
                 android:importantForAccessibility="no" />
 
-            <TextView
-                android:id="@+id/alarm_meta"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:fontFamily="@font/google_sans_flex"
-                android:textStyle="bold"
-                android:textSize="12dp"
-                android:maxLines="1"
-                android:ellipsize="end" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="10dp"
+                android:gravity="top">
 
-            <FrameLayout
-                android:id="@+id/skip_btn"
-                android:layout_width="wrap_content"
-                android:layout_height="25dp"
-                android:layout_marginStart="8dp"
-                android:visibility="gone">
-
-                <ImageView
-                    android:id="@+id/skip_bg"
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:src="@drawable/widget_pill_bg"
-                    android:scaleType="fitXY"
-                    android:importantForAccessibility="no" />
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <ImageView
+                        android:id="@+id/alarm_icon"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:src="@drawable/ic_stat_alarm"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/alarm_meta"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="6dp"
+                        android:fontFamily="@font/google_sans_flex"
+                        android:textStyle="bold"
+                        android:textSize="12dp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <FrameLayout
+                        android:id="@+id/skip_btn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="25dp"
+                        android:layout_marginStart="8dp"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/skip_bg"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:src="@drawable/widget_pill_bg"
+                            android:scaleType="fitXY"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/skip_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:paddingHorizontal="12dp"
+                            android:text="Skip"
+                            android:fontFamily="@font/google_sans_flex"
+                            android:textStyle="bold"
+                            android:textSize="11dp"
+                            android:maxLines="1" />
+                    </FrameLayout>
+                </LinearLayout>
 
                 <TextView
-                    android:id="@+id/skip_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="Skip"
+                    android:id="@+id/alarm_time"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
                     android:fontFamily="@font/google_sans_flex"
+                    android:includeFontPadding="false"
+                    android:textSize="30dp"
                     android:textStyle="bold"
-                    android:textSize="11dp"
-                    android:maxLines="1" />
-            </FrameLayout>
-        </LinearLayout>
+                    android:maxLines="1"
+                    android:ellipsize="end" />
 
-        <TextView
-            android:id="@+id/alarm_time"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
-            android:fontFamily="@font/google_sans_flex"
-            android:includeFontPadding="false"
-            android:textSize="30dp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/alarm_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:includeFontPadding="false"
+                    android:textSize="12dp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
 
-        <TextView
-            android:id="@+id/alarm_sub"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:fontFamily="@font/google_sans_flex"
-            android:includeFontPadding="false"
-            android:textSize="12dp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/bottom_strip_spacer"
+                    android:layout_width="match_parent"
+                    android:layout_height="28dp"
+                    android:text=""
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+        </FrameLayout>
 
-        <!-- Reserves clean space above the canvas-drawn 7-day repeat strip / runway bar -->
-        <TextView
-            android:id="@+id/bottom_strip_spacer"
+        <!-- Child 1: All quiet state -->
+        <FrameLayout
+            android:id="@+id/alarm_quiet_page"
             android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:text=""
-            android:importantForAccessibility="no" />
-    </LinearLayout>
+            android:layout_height="match_parent">
+
+            <ImageView
+                android:id="@+id/alarm_quiet_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/widget_card_bg"
+                android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="10dp"
+                android:gravity="center_vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <ImageView
+                        android:id="@+id/quiet_icon"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:src="@drawable/ic_stat_alarm"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/quiet_meta"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="6dp"
+                        android:text="Alarms"
+                        android:fontFamily="@font/google_sans_flex"
+                        android:textStyle="bold"
+                        android:textSize="12dp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/quiet_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="All quiet"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:includeFontPadding="false"
+                    android:textSize="30dp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/quiet_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Tap to set an alarm"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:includeFontPadding="false"
+                    android:textSize="12dp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+        </FrameLayout>
+    </ViewFlipper>
 </FrameLayout>

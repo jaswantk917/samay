@@ -4,134 +4,209 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/day_bg"
+    <!-- Pixel Launcher open/close shared-element morph anchor -->
+    <FrameLayout
+        android:id="@android:id/background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY"
-        android:importantForAccessibility="no" />
+        android:background="@android:color/transparent"
+        android:clipToOutline="true" />
 
-    <!-- Wide (4x2) top header above the wavy solar ribbon -->
-    <LinearLayout
-        android:id="@+id/wide_header"
+    <!-- Smoothly crossfade-morphs between Wide Wave (0) and Compact Solar Ring (1) on resize -->
+    <ViewFlipper
+        android:id="@+id/day_mode_flipper"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp"
-        android:paddingTop="14dp">
+        android:layout_height="match_parent"
+        android:autoStart="false"
+        android:animateFirstView="false"
+        android:inAnimation="@anim/widget_state_in"
+        android:outAnimation="@anim/widget_state_out">
 
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+        <!-- Child 0: Wide (3x2 / 4x2) wavy solar ribbon -->
+        <FrameLayout
+            android:id="@+id/day_wide_page"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
 
-            <TextView
-                android:id="@+id/day_phase"
-                android:layout_width="wrap_content"
+            <ImageView
+                android:id="@+id/day_wide_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:id="@+id/wide_header"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/google_sans_flex"
-                android:textStyle="bold"
-                android:includeFontPadding="false"
-                android:textSize="11.5dp"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:paddingTop="14dp">
 
-            <TextView
-                android:id="@+id/day_percent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:fontFamily="@font/google_sans_flex"
-                android:textStyle="bold"
-                android:includeFontPadding="false"
-                android:textSize="22dp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-        </LinearLayout>
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:gravity="end">
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-            <TextClock
-                android:id="@+id/day_clock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:format12Hour="h:mm"
-                android:format24Hour="HH:mm"
-                android:fontFamily="@font/google_sans_flex"
-                android:textStyle="bold"
-                android:includeFontPadding="false"
-                android:textSize="20dp"
-                android:maxLines="1" />
+                        <ProgressBar
+                            android:id="@+id/day_live_pulse"
+                            android:layout_width="11dp"
+                            android:layout_height="11dp"
+                            android:layout_marginEnd="5dp"
+                            android:indeterminate="true"
+                            android:indeterminateOnly="true"
+                            android:minWidth="8dp"
+                            android:minHeight="8dp"
+                            android:indeterminateDrawable="@drawable/avd_widget_live_pulse"
+                            android:importantForAccessibility="no" />
 
-            <FrameLayout
-                android:layout_width="wrap_content"
-                android:layout_height="20dp"
-                android:layout_marginTop="3dp">
+                        <TextView
+                            android:id="@+id/day_phase"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/google_sans_flex"
+                            android:textStyle="bold"
+                            android:includeFontPadding="false"
+                            android:textSize="11.5dp"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
 
-                <ImageView
-                    android:id="@+id/day_remaining_bg"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:src="@drawable/widget_pill_bg"
-                    android:scaleType="fitXY"
-                    android:importantForAccessibility="no" />
+                    <TextView
+                        android:id="@+id/day_percent"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="@font/google_sans_flex"
+                        android:textStyle="bold"
+                        android:includeFontPadding="false"
+                        android:textSize="22dp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:gravity="end">
+
+                    <TextClock
+                        android:id="@+id/day_clock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:format12Hour="h:mm"
+                        android:format24Hour="HH:mm"
+                        android:fontFamily="@font/google_sans_flex"
+                        android:textStyle="bold"
+                        android:includeFontPadding="false"
+                        android:textSize="20dp"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="20dp"
+                        android:layout_marginTop="3dp">
+
+                        <ImageView
+                            android:id="@+id/day_remaining_bg"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:src="@drawable/widget_pill_bg"
+                            android:scaleType="fitXY"
+                            android:importantForAccessibility="no" />
+
+                        <TextClock
+                            android:id="@+id/day_date_pill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:format12Hour="EEE, MMM d"
+                            android:format24Hour="EEE, MMM d"
+                            android:fontFamily="@font/google_sans_flex"
+                            android:textStyle="bold"
+                            android:includeFontPadding="false"
+                            android:textSize="10dp"
+                            android:maxLines="1" />
+                    </FrameLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Child 1: Compact (2x2) circular solar ring -->
+        <FrameLayout
+            android:id="@+id/day_compact_page"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <ImageView
+                android:id="@+id/day_compact_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:id="@+id/compact_center"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:padding="22dp">
 
                 <TextClock
-                    android:id="@+id/day_date_pill"
+                    android:id="@+id/compact_clock"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:paddingHorizontal="9dp"
-                    android:format12Hour="EEE, MMM d"
-                    android:format24Hour="EEE, MMM d"
+                    android:layout_height="wrap_content"
+                    android:format12Hour="h:mm"
+                    android:format24Hour="HH:mm"
                     android:fontFamily="@font/google_sans_flex"
                     android:textStyle="bold"
                     android:includeFontPadding="false"
-                    android:textSize="10dp"
+                    android:textSize="26dp"
                     android:maxLines="1" />
-            </FrameLayout>
-        </LinearLayout>
-    </LinearLayout>
 
-    <!-- Compact (2x2) centered inside the radial solar ring -->
-    <LinearLayout
-        android:id="@+id/compact_center"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:padding="22dp"
-        android:visibility="gone">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
 
-        <TextClock
-            android:id="@+id/compact_clock"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:format12Hour="h:mm"
-            android:format24Hour="HH:mm"
-            android:fontFamily="@font/google_sans_flex"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:textSize="26dp"
-            android:maxLines="1" />
+                    <ProgressBar
+                        android:id="@+id/day_compact_pulse"
+                        android:layout_width="9dp"
+                        android:layout_height="9dp"
+                        android:layout_marginEnd="4dp"
+                        android:indeterminate="true"
+                        android:indeterminateOnly="true"
+                        android:minWidth="8dp"
+                        android:minHeight="8dp"
+                        android:indeterminateDrawable="@drawable/avd_widget_live_pulse"
+                        android:importantForAccessibility="no" />
 
-        <TextView
-            android:id="@+id/compact_pct"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:fontFamily="@font/google_sans_flex"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:textSize="10.5dp"
-            android:maxLines="1"
-            android:ellipsize="end" />
-    </LinearLayout>
+                    <TextView
+                        android:id="@+id/compact_pct"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/google_sans_flex"
+                        android:textStyle="bold"
+                        android:includeFontPadding="false"
+                        android:textSize="10.5dp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+    </ViewFlipper>
 </FrameLayout>

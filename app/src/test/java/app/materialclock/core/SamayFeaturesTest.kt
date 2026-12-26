@@ -509,6 +509,46 @@ class SamayFeaturesTest {
         )
         assertEquals(androidx.compose.ui.graphics.Color.Black, resolvedAmoledOnly.surface)
     }
+
+    @Test
+    fun responsiveBreakpointsMergeDeduplicateAndCapForFastBinderIpc() {
+        val breakpoints = listOf(
+            app.materialclock.widget.ResponsiveBreakpoint(115f, 110f, 158f, 158f),
+            app.materialclock.widget.ResponsiveBreakpoint(225f, 110f, 290f, 148f),
+        )
+        // Host currently reports a wide 4x2 portrait + landscape pair: both breakpoints are added
+        // so dragging down to 2x2 switches live mid-drag while staying <= 4 total entries.
+        val mergedWide = app.materialclock.widget.WidgetRenderUtils.mergeResponsiveSizes(
+            hostSizes = listOf(340f to 155f, 520f to 115f),
+            breakpoints = breakpoints,
+            maxEntries = 4,
+        )
+        assertEquals(4, mergedWide.size)
+        assertEquals(340f, mergedWide[0].minWidthDp)
+        assertEquals(520f, mergedWide[1].minWidthDp)
+        assertEquals(115f, mergedWide[2].minWidthDp)
+        assertEquals(158f, mergedWide[2].renderWidthDp)
+        assertEquals(225f, mergedWide[3].minWidthDp)
+
+        // When a host size already sits within 26dp of a breakpoint, don't duplicate it.
+        val deduped = app.materialclock.widget.WidgetRenderUtils.mergeResponsiveSizes(
+            hostSizes = listOf(125f to 120f),
+            breakpoints = breakpoints,
+            maxEntries = 4,
+        )
+        assertEquals(2, deduped.size)
+        assertEquals(125f, deduped[0].minWidthDp)
+        assertEquals(225f, deduped[1].minWidthDp)
+
+        // Respects maxEntries cap even if host reports many foldable states.
+        val capped = app.materialclock.widget.WidgetRenderUtils.mergeResponsiveSizes(
+            hostSizes = listOf(120f to 120f, 220f to 120f, 320f to 150f, 450f to 180f),
+            breakpoints = breakpoints,
+            maxEntries = 4,
+        )
+        assertEquals(4, capped.size)
+    }
 }
+
 
 

@@ -147,6 +147,11 @@ class TimerWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(160f, 90f, renderWidthDp = 186f, renderHeightDp = 114f),
+            ResponsiveBreakpoint(220f, 125f, renderWidthDp = 246f, renderHeightDp = 140f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -155,7 +160,13 @@ class TimerWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 220, 136) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 220,
+                    defaultHeightDp = 136,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     render(context, settings, timers, presets, personalized, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -176,8 +187,9 @@ class TimerWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 680)
             val views = RemoteViews(context.packageName, R.layout.widget_timer)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 26f)
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_TIMERS))
 
             val primary = timers
@@ -196,7 +208,6 @@ class TimerWidgetProvider : AppWidgetProvider() {
                 h = h,
                 dp = dp,
             )
-            views.setImageViewIcon(R.id.card_bg, backdrop.toLosslessIcon())
 
             if (primary != null) {
                 val running = primary.state == TimerState.RUNNING
@@ -214,9 +225,17 @@ class TimerWidgetProvider : AppWidgetProvider() {
                 val chronoDp = (minOf(wDp * 0.17f, hDp * 0.25f)).coerceIn(20f, 34f)
                 val titleDp = (hDp * 0.09f).coerceIn(10.5f, 13f)
 
-                views.setViewVisibility(R.id.active_group, View.VISIBLE)
-                views.setViewVisibility(R.id.idle_group, View.GONE)
-                views.setInt(R.id.timer_icon, "setColorFilter", inkColor)
+                views.setImageViewIcon(R.id.timer_active_bg, backdrop.toLosslessIcon())
+                views.setDisplayedChild(R.id.timer_state_flipper, 1)
+                if (running) {
+                    views.setViewVisibility(R.id.timer_live_pulse, View.VISIBLE)
+                    views.setViewVisibility(R.id.timer_icon, View.GONE)
+                    WidgetRenderUtils.tintLivePulse(views, R.id.timer_live_pulse, inkColor)
+                } else {
+                    views.setViewVisibility(R.id.timer_live_pulse, View.GONE)
+                    views.setViewVisibility(R.id.timer_icon, View.VISIBLE)
+                    views.setInt(R.id.timer_icon, "setColorFilter", inkColor)
+                }
                 views.setTextColor(R.id.timer_title, subInk)
                 views.setTextViewTextSize(R.id.timer_title, TypedValue.COMPLEX_UNIT_DIP, titleDp)
                 views.setTextViewTextSize(R.id.timer_chrono, TypedValue.COMPLEX_UNIT_DIP, chronoDp)
@@ -273,8 +292,9 @@ class TimerWidgetProvider : AppWidgetProvider() {
                 val titleDp = (hDp * 0.10f).coerceIn(12f, 15f)
                 val chipDp = (minOf(wDp * 0.068f, hDp * 0.125f)).coerceIn(11.5f, 15.5f)
 
-                views.setViewVisibility(R.id.active_group, View.GONE)
-                views.setViewVisibility(R.id.idle_group, View.VISIBLE)
+                views.setImageViewIcon(R.id.timer_idle_bg, backdrop.toLosslessIcon())
+                views.setDisplayedChild(R.id.timer_state_flipper, 0)
+                views.setChronometer(R.id.timer_chrono, nowElapsed, null, false)
                 views.setInt(R.id.idle_icon, "setColorFilter", scheme.primary.toArgb())
                 views.setTextColor(R.id.idle_title, inkColor)
                 views.setTextColor(R.id.idle_sub, subInk)

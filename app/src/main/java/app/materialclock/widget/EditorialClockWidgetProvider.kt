@@ -110,6 +110,11 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(170f, 84f, renderWidthDp = 204f, renderHeightDp = 120f),
+            ResponsiveBreakpoint(280f, 130f, renderWidthDp = 300f, renderHeightDp = 150f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -117,7 +122,13 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 290, 148) { _, _, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 290,
+                    defaultHeightDp = 148,
+                    breakpoints = BREAKPOINTS,
+                ) { _, _, wDp, hDp ->
                     renderOne(context, settings, next, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -134,6 +145,7 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val views = RemoteViews(context.packageName, R.layout.widget_editorial_clock)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 24f)
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
 
             val use24h = DateFormat.is24HourFormat(context)

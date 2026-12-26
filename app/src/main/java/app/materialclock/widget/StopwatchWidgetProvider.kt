@@ -137,6 +137,11 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(160f, 94f, renderWidthDp = 186f, renderHeightDp = 114f),
+            ResponsiveBreakpoint(220f, 125f, renderWidthDp = 246f, renderHeightDp = 142f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -144,7 +149,13 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 224, 140) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 224,
+                    defaultHeightDp = 140,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     renderOne(context, settings, sw, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -163,96 +174,101 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 680)
             val backdrop = renderChronoBackdrop(scheme, sw.running, w, h, dp)
 
             val views = RemoteViews(context.packageName, R.layout.widget_stopwatch)
-            views.setImageViewIcon(R.id.sw_bg, backdrop.toLosslessIcon())
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 26f)
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_STOPWATCH))
 
             val nowElapsed = SystemClock.elapsedRealtime()
             val elapsed = sw.elapsed(nowElapsed)
             val hasProgress = elapsed > Duration.ZERO || sw.laps.isNotEmpty()
-
-            val primaryInk = if (sw.running) scheme.onPrimaryContainer.toArgb() else scheme.onSurface.toArgb()
-            val subInk = if (sw.running) {
-                withAlpha(scheme.onPrimaryContainer.toArgb(), 0.78f)
-            } else {
-                scheme.onSurfaceVariant.toArgb()
-            }
-
             val heroDp = minOf(wDp * 0.175f, hDp * 0.26f).coerceIn(22f, 36f)
             val titleDp = (hDp * 0.088f).coerceIn(10.5f, 13f)
-
-            views.setInt(R.id.sw_icon, "setColorFilter", if (sw.running) primaryInk else subInk)
-            views.setTextColor(R.id.sw_title, subInk)
-            views.setTextViewTextSize(R.id.sw_title, TypedValue.COMPLEX_UNIT_DIP, titleDp)
-            views.setTextViewText(R.id.sw_title, if (sw.running) "Running" else if (hasProgress) "Paused" else "Stopwatch")
-
-            views.setTextViewTextSize(R.id.sw_chrono, TypedValue.COMPLEX_UNIT_DIP, heroDp)
-            views.setTextViewTextSize(R.id.sw_static, TypedValue.COMPLEX_UNIT_DIP, heroDp)
+            val latestLap = sw.laps.firstOrNull()
 
             if (sw.running) {
-                views.setViewVisibility(R.id.sw_chrono, View.VISIBLE)
-                views.setViewVisibility(R.id.sw_static, View.GONE)
+                val primaryInk = scheme.onPrimaryContainer.toArgb()
+                val subInk = withAlpha(primaryInk, 0.78f)
+                views.setImageViewIcon(R.id.sw_running_bg, backdrop.toLosslessIcon())
+                views.setDisplayedChild(R.id.sw_state_flipper, 1)
+
+                WidgetRenderUtils.tintLivePulse(views, R.id.sw_live_pulse, primaryInk)
+                views.setTextColor(R.id.sw_run_title, subInk)
+                views.setTextViewTextSize(R.id.sw_run_title, TypedValue.COMPLEX_UNIT_DIP, titleDp)
+                views.setTextViewText(R.id.sw_run_title, "Running")
+
+                views.setTextViewTextSize(R.id.sw_chrono, TypedValue.COMPLEX_UNIT_DIP, heroDp)
                 views.setTextColor(R.id.sw_chrono, primaryInk)
                 val base = nowElapsed - elapsed.toMillis().coerceAtLeast(0L)
                 views.setChronometerCountDown(R.id.sw_chrono, false)
                 views.setChronometer(R.id.sw_chrono, base, null, true)
+
+                if (latestLap != null) {
+                    views.setViewVisibility(R.id.sw_run_lap_pill, View.VISIBLE)
+                    views.setInt(R.id.sw_run_lap_pill_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
+                    views.setTextColor(R.id.sw_run_lap_pill_text, scheme.onTertiaryContainer.toArgb())
+                    views.setTextViewText(R.id.sw_run_lap_pill_text, "L${latestLap.index} · ${latestLap.split.clockFormat()}")
+                } else {
+                    views.setViewVisibility(R.id.sw_run_lap_pill, View.GONE)
+                }
+
+                views.setInt(R.id.sw_run_btn_pause_bg, "setColorFilter", primaryInk)
+                views.setTextColor(R.id.sw_run_btn_pause_label, scheme.primaryContainer.toArgb())
+                views.setOnClickPendingIntent(
+                    R.id.sw_run_btn_pause,
+                    Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_TOGGLE, 801),
+                )
+                views.setInt(R.id.sw_run_btn_lap_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
+                views.setTextColor(R.id.sw_run_btn_lap_label, scheme.onTertiaryContainer.toArgb())
+                views.setOnClickPendingIntent(
+                    R.id.sw_run_btn_lap,
+                    Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_LAP, 802),
+                )
             } else {
-                views.setViewVisibility(R.id.sw_chrono, View.GONE)
-                views.setViewVisibility(R.id.sw_static, View.VISIBLE)
+                val primaryInk = scheme.onSurface.toArgb()
+                val subInk = scheme.onSurfaceVariant.toArgb()
+                views.setImageViewIcon(R.id.sw_idle_bg, backdrop.toLosslessIcon())
+                views.setDisplayedChild(R.id.sw_state_flipper, 0)
                 views.setChronometer(R.id.sw_chrono, nowElapsed, null, false)
+
+                views.setInt(R.id.sw_idle_icon, "setColorFilter", subInk)
+                views.setTextColor(R.id.sw_idle_title, subInk)
+                views.setTextViewTextSize(R.id.sw_idle_title, TypedValue.COMPLEX_UNIT_DIP, titleDp)
+                views.setTextViewText(R.id.sw_idle_title, if (hasProgress) "Paused" else "Stopwatch")
+
+                views.setTextViewTextSize(R.id.sw_static, TypedValue.COMPLEX_UNIT_DIP, heroDp)
                 views.setTextColor(R.id.sw_static, primaryInk)
                 views.setTextViewText(R.id.sw_static, elapsed.clockFormat())
-            }
 
-            // Latest lap pill in header when laps have been recorded.
-            val latestLap = sw.laps.firstOrNull()
-            if (latestLap != null) {
-                views.setViewVisibility(R.id.sw_lap_pill, View.VISIBLE)
-                views.setInt(R.id.sw_lap_pill_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
-                views.setTextColor(R.id.sw_lap_pill_text, scheme.onTertiaryContainer.toArgb())
-                views.setTextViewText(R.id.sw_lap_pill_text, "L${latestLap.index} · ${latestLap.split.clockFormat()}")
-            } else {
-                views.setViewVisibility(R.id.sw_lap_pill, View.GONE)
-            }
-
-            // Primary Start/Pause button — inverted onPrimaryContainer guarantees AAA contrast in Light & Dark.
-            val startFill = if (sw.running) scheme.onPrimaryContainer.toArgb() else scheme.primaryContainer.toArgb()
-            val startInk = if (sw.running) scheme.primaryContainer.toArgb() else scheme.onPrimaryContainer.toArgb()
-            views.setInt(R.id.sw_btn_toggle_bg, "setColorFilter", startFill)
-            views.setTextColor(R.id.sw_btn_toggle_label, startInk)
-            views.setTextViewText(R.id.sw_btn_toggle_label, if (sw.running) "Pause" else if (hasProgress) "Resume" else "Start")
-            views.setOnClickPendingIntent(
-                R.id.sw_btn_toggle,
-                Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_TOGGLE, 801),
-            )
-
-            // Secondary action: Lap while running, Reset when paused with elapsed time.
-            when {
-                sw.running -> {
-                    views.setViewVisibility(R.id.sw_btn_secondary, View.VISIBLE)
-                    views.setInt(R.id.sw_btn_secondary_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
-                    views.setTextColor(R.id.sw_btn_secondary_label, scheme.onTertiaryContainer.toArgb())
-                    views.setTextViewText(R.id.sw_btn_secondary_label, "Lap")
-                    views.setOnClickPendingIntent(
-                        R.id.sw_btn_secondary,
-                        Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_LAP, 802),
-                    )
+                if (latestLap != null) {
+                    views.setViewVisibility(R.id.sw_idle_lap_pill, View.VISIBLE)
+                    views.setInt(R.id.sw_idle_lap_pill_bg, "setColorFilter", scheme.tertiaryContainer.toArgb())
+                    views.setTextColor(R.id.sw_idle_lap_pill_text, scheme.onTertiaryContainer.toArgb())
+                    views.setTextViewText(R.id.sw_idle_lap_pill_text, "L${latestLap.index} · ${latestLap.split.clockFormat()}")
+                } else {
+                    views.setViewVisibility(R.id.sw_idle_lap_pill, View.GONE)
                 }
-                hasProgress -> {
-                    views.setViewVisibility(R.id.sw_btn_secondary, View.VISIBLE)
-                    views.setInt(R.id.sw_btn_secondary_bg, "setColorFilter", scheme.secondaryContainer.toArgb())
-                    views.setTextColor(R.id.sw_btn_secondary_label, scheme.onSecondaryContainer.toArgb())
-                    views.setTextViewText(R.id.sw_btn_secondary_label, "Reset")
+
+                views.setInt(R.id.sw_idle_btn_toggle_bg, "setColorFilter", scheme.primaryContainer.toArgb())
+                views.setTextColor(R.id.sw_idle_btn_toggle_label, scheme.onPrimaryContainer.toArgb())
+                views.setTextViewText(R.id.sw_idle_btn_toggle_label, if (hasProgress) "Resume" else "Start")
+                views.setOnClickPendingIntent(
+                    R.id.sw_idle_btn_toggle,
+                    Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_TOGGLE, 801),
+                )
+
+                if (hasProgress) {
+                    views.setViewVisibility(R.id.sw_idle_btn_reset, View.VISIBLE)
+                    views.setInt(R.id.sw_idle_btn_reset_bg, "setColorFilter", scheme.secondaryContainer.toArgb())
+                    views.setTextColor(R.id.sw_idle_btn_reset_label, scheme.onSecondaryContainer.toArgb())
                     views.setOnClickPendingIntent(
-                        R.id.sw_btn_secondary,
+                        R.id.sw_idle_btn_reset,
                         Notifications.broadcast(context, ClockActionReceiver.ACTION_SW_RESET, 803),
                     )
-                }
-                else -> {
-                    views.setViewVisibility(R.id.sw_btn_secondary, View.GONE)
+                } else {
+                    views.setViewVisibility(R.id.sw_idle_btn_reset, View.GONE)
                 }
             }
 

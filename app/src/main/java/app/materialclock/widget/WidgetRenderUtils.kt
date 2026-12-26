@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,19 +13,34 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
+import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.core.content.res.ResourcesCompat
 import app.materialclock.R
 import app.materialclock.data.ClockStore
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * A canonical responsive breakpoint passed into Android 12+'s `RemoteViews(Map<SizeF, RemoteViews>)`
+ * so Pixel Launcher swaps widget layouts **live mid-drag** while resizing instead of stretching a
+ * bitmap until finger-up.
+ */
+internal data class ResponsiveBreakpoint(
+    val minWidthDp: Float,
+    val minHeightDp: Float,
+    val renderWidthDp: Float = minWidthDp,
+    val renderHeightDp: Float = minHeightDp,
+)
 
 /**
  * Shared rendering & RemoteViews plumbing used across Samay's home-screen widget suite.
  *
  * Keeps every widget provider crisp, allocation-lean, responsive to launcher resize cells
- * (`OPTION_APPWIDGET_SIZES`), immune to system `fontScale`, and compliant with Android's
- * RemoteViews bitmap memory ceiling (lossless WEBP wrapped in `Icon.createWithData`).
+ * (`OPTION_APPWIDGET_SIZES` + live breakpoints), immune to system `fontScale`, equipped with
+ * Android 12+ open/close card morph outlines (`@android:id/background`), and compliant with
+ * Android's RemoteViews bitmap memory ceiling (lossless WEBP wrapped in `Icon.createWithData`).
  */
 internal object WidgetRenderUtils {
 
@@ -40,6 +56,27 @@ internal object WidgetRenderUtils {
         compress(format, 100, out)
         val bytes = out.toByteArray()
         return Icon.createWithData(bytes, 0, bytes.size)
+    }
+
+    /**
+     * Enables Android 12+ Pixel Launcher smooth app-open & swipe-home card morphing anchored to
+     * `@android:id/background` with a rounded corner radius matching the widget's drawn surface.
+     */
+    fun applyLaunchMorphOutline(views: RemoteViews, cornerDp: Float = 26f) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setViewOutlinePreferredRadius(
+                android.R.id.background,
+                cornerDp,
+                TypedValue.COMPLEX_UNIT_DIP,
+            )
+        }
+    }
+
+    /** Tints a launcher-driven indeterminate live-pulse `ProgressBar` to match the widget's theme. */
+    fun tintLivePulse(views: RemoteViews, viewId: Int, argb: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColorStateList(viewId, "setIndeterminateTintList", ColorStateList.valueOf(argb))
+        }
     }
 
     /** Replaces the alpha channel of an ARGB color without mutating RGB. */
@@ -94,8 +131,37 @@ internal object WidgetRenderUtils {
     }
 
     /**
+     * Pure JVM-testable merge of exact launcher sizes with canonical resize breakpoints.
+     * Returns `(keyWidthDp, keyHeightDp, renderWidthDp, renderHeightDp)` capped at [maxEntries]
+     * so Binder IPC stays compact while enabling live mid-drag layout switching.
+     */
+    internal fun mergeResponsiveSizes(
+        hostSizes: List<Pair<Float, Float>>,
+        breakpoints: List<ResponsiveBreakpoint>,
+        maxEntries: Int = 4,
+    ): List<ResponsiveBreakpoint> {
+        val out = mutableListOf<ResponsiveBreakpoint>()
+        hostSizes.forEach { (rawW, rawH) ->
+            val w = rawW.coerceAtLeast(60f)
+            val h = rawH.coerceAtLeast(56f)
+            if (out.none { abs(it.minWidthDp - w) < 12f && abs(it.minHeightDp - h) < 12f }) {
+                out += ResponsiveBreakpoint(w, h, w, h)
+            }
+        }
+        breakpoints.forEach { bp ->
+            if (out.size >= maxEntries) return@forEach
+            val covered = out.any {
+                abs(it.minWidthDp - bp.minWidthDp) < 26f && abs(it.minHeightDp - bp.minHeightDp) < 26f
+            }
+            if (!covered) out += bp
+        }
+        return out.take(maxEntries)
+    }
+
+    /**
      * Builds size-responsive [RemoteViews] for every candidate size the launcher supplies on
-     * API 31+, falling back to min-width × max-height on older hosts.
+     * API 31+ PLUS optional [breakpoints] so dragging resize handles morphs layouts live with
+     * zero IPC delay, falling back to min-width × max-height on older hosts.
      */
     fun buildResponsive(
         context: Context,
@@ -103,27 +169,32 @@ internal object WidgetRenderUtils {
         defaultWidthDp: Int,
         defaultHeightDp: Int,
         minPx: Int = 120,
+        breakpoints: List<ResponsiveBreakpoint> = emptyList(),
         render: (wPx: Int, hPx: Int, wDp: Float, hDp: Float) -> RemoteViews,
     ): RemoteViews {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
         fun toPx(dp: Float) = (dp * density).roundToInt().coerceAtLeast(minPx)
 
-        val sizes: List<SizeF> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val hostSizes: List<Pair<Float, Float>> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             @Suppress("DEPRECATION")
             options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                ?.map { it.width to it.height }
                 ?.takeIf { it.isNotEmpty() }
                 ?: emptyList()
         } else {
             emptyList()
         }
 
-        if (sizes.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val map = sizes.associateWith { sz ->
-                val wDp = sz.width.coerceAtLeast(60f)
-                val hDp = sz.height.coerceAtLeast(56f)
-                render(toPx(wDp), toPx(hDp), wDp, hDp)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (hostSizes.isNotEmpty() || breakpoints.isNotEmpty())) {
+            val targets = mergeResponsiveSizes(hostSizes, breakpoints)
+            if (targets.isNotEmpty()) {
+                val map = targets.associate { bp ->
+                    val rw = bp.renderWidthDp.coerceAtLeast(60f)
+                    val rh = bp.renderHeightDp.coerceAtLeast(56f)
+                    SizeF(bp.minWidthDp, bp.minHeightDp) to render(toPx(rw), toPx(rh), rw, rh)
+                }
+                return RemoteViews(map)
             }
-            return RemoteViews(map)
         }
 
         val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, defaultWidthDp).coerceAtLeast(60)
@@ -132,7 +203,7 @@ internal object WidgetRenderUtils {
     }
 
     /** Caps bitmap dimensions to keep Binder IPC fast while preserving crisp vector edges. */
-    fun capBitmapSize(rawW: Int, rawH: Int, density: Float, maxEdgePx: Int = 920): Triple<Int, Int, Float> {
+    fun capBitmapSize(rawW: Int, rawH: Int, density: Float, maxEdgePx: Int = 780): Triple<Int, Int, Float> {
         val scale = minOf(1f, maxEdgePx.toFloat() / maxOf(rawW, rawH).coerceAtLeast(1))
         val w = (rawW * scale).roundToInt().coerceAtLeast(140)
         val h = (rawH * scale).roundToInt().coerceAtLeast(100)

@@ -131,6 +131,11 @@ class FlipClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(180f, 96f, renderWidthDp = 212f, renderHeightDp = 128f),
+            ResponsiveBreakpoint(280f, 130f, renderWidthDp = 300f, renderHeightDp = 154f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -138,7 +143,13 @@ class FlipClockWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 290, 150) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 290,
+                    defaultHeightDp = 150,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     renderOne(context, settings, next, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -157,10 +168,11 @@ class FlipClockWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 880)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 720)
             val backdrop = renderChassisBackdrop(scheme, w, h, dp)
 
             val views = RemoteViews(context.packageName, R.layout.widget_flip_clock)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 26f)
             views.setImageViewIcon(R.id.chassis_bg, backdrop.toLosslessIcon())
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
 

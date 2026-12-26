@@ -9,7 +9,7 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0"
-    android:initialLayout="@layout/widget_next_alarm"
+    android:initialLayout="@layout/preview_widget_next_alarm"
     android:previewLayout="@layout/preview_widget_next_alarm"
     android:description="@string/widget_next_alarm_description"
     android:configure="app.materialclock.widget.WidgetThemeConfigActivity"

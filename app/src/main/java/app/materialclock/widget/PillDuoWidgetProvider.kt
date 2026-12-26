@@ -131,6 +131,11 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(180f, 92f, renderWidthDp = 212f, renderHeightDp = 124f),
+            ResponsiveBreakpoint(280f, 130f, renderWidthDp = 300f, renderHeightDp = 146f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -138,7 +143,13 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 290, 144) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 290,
+                    defaultHeightDp = 144,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     renderOne(context, settings, next, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -157,10 +168,11 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 880)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 720)
             val backdrop = renderDuoBackdrop(scheme, w, h, dp)
 
             val views = RemoteViews(context.packageName, R.layout.widget_pill_duo)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 26f)
             views.setImageViewIcon(R.id.duo_bg, backdrop.toLosslessIcon())
             views.setOnClickPendingIntent(R.id.duo_left_hit, Notifications.openApp(context, Notifications.TAB_ALARMS))
             views.setOnClickPendingIntent(R.id.duo_right_hit, Notifications.openApp(context, Notifications.TAB_TIMERS))

@@ -123,6 +123,11 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(110f, 110f, renderWidthDp = 144f, renderHeightDp = 144f),
+            ResponsiveBreakpoint(176f, 176f, renderWidthDp = 188f, renderHeightDp = 188f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -130,7 +135,13 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 150, 150) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 150,
+                    defaultHeightDp = 150,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     renderOne(context, settings, next, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
@@ -155,13 +166,14 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
 
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (cw, ch, _) = WidgetRenderUtils.capBitmapSize(w, h, density, maxEdgePx = 560)
+            val (cw, ch, _) = WidgetRenderUtils.capBitmapSize(w, h, density, maxEdgePx = 520)
             val bitmap = renderCookieMedallion(
                 w = cw,
                 h = ch,
                 scheme = scheme,
             )
             val views = RemoteViews(context.packageName, R.layout.widget_stacked_clock)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 28f)
             views.setImageViewIcon(R.id.shape_bg, bitmap.toLosslessIcon())
             views.setTextViewTextSize(R.id.clock_hour, TypedValue.COMPLEX_UNIT_DIP, digitDp)
             views.setTextViewTextSize(R.id.clock_minute, TypedValue.COMPLEX_UNIT_DIP, digitDp)

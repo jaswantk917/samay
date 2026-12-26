@@ -141,6 +141,11 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val BREAKPOINTS = listOf(
+            ResponsiveBreakpoint(180f, 96f, renderWidthDp = 196f, renderHeightDp = 140f),
+            ResponsiveBreakpoint(240f, 110f, renderWidthDp = 300f, renderHeightDp = 146f),
+        )
+
         private suspend fun updateIds(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = ClockStore(context)
             val settings = store.settingsSafe()
@@ -149,7 +154,13 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
-                val views = WidgetRenderUtils.buildResponsive(context, options, 300, 144) { wPx, hPx, wDp, hDp ->
+                val views = WidgetRenderUtils.buildResponsive(
+                    context = context,
+                    options = options,
+                    defaultWidthDp = 300,
+                    defaultHeightDp = 144,
+                    breakpoints = BREAKPOINTS,
+                ) { wPx, hPx, wDp, hDp ->
                     val maxSlots = if (wDp < 215f) 2 else 3
                     renderOne(context, settings, resolveWidgetCities(saved, maxSlots), nowMs, wPx, hPx, wDp, hDp, theme)
                 }
@@ -170,11 +181,12 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 880)
+            val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 720)
             val nightFlags = cities.map { it.isNight(nowUtcMillis) }
             val backdrop = renderCapsulesBackdrop(scheme, nightFlags, w, h, dp)
 
             val views = RemoteViews(context.packageName, R.layout.widget_world_clock)
+            WidgetRenderUtils.applyLaunchMorphOutline(views, 24f)
             views.setImageViewIcon(R.id.world_bg, backdrop.toLosslessIcon(40 * 1024))
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_WORLD))
 
