@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,23 +58,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialclock.data.ClockSettings
+import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.ui.screens.solarHeight
 import app.materialclock.ui.util.Haptic
 import app.materialclock.ui.util.SheetColumn
 import app.materialclock.ui.util.pressScale
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.widget.WidgetCategory
+import app.materialclock.widget.WidgetColours
 import app.materialclock.widget.WidgetEntryPoints
 import app.materialclock.widget.WidgetKind
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** One placed Samay widget instance shown in Widgets Studio with its independent theme state. */
+internal data class PlacedWidgetItem(
+    val appWidgetId: Int,
+    val kind: WidgetKind,
+    val instanceNumber: Int?,
+    val theme: WidgetThemeConfig,
+)
+
 /**
- * In-app Widgets Studio: previews all eleven crafted Samay widgets in your live theme across
- * filterable style categories and pins any widget directly to the home screen with a real
- * rendered preview in the launcher confirmation sheet.
+ * In-app Widgets Studio: customizes individual placed home-screen widgets independently from the
+ * app theme, previews all eleven crafted Samay widgets in your live theme across filterable style
+ * categories, and pins any widget directly to the home screen with a real rendered preview.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -80,15 +98,64 @@ fun WidgetsSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = rememberHaptics()
+    val store = remember(context) { ClockStore(context.applicationContext) }
     val canPin = remember(context) { WidgetEntryPoints.canPin(context) }
+
+    var placed by remember(context) { mutableStateOf(WidgetEntryPoints.placedWidgets(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                placed = WidgetEntryPoints.placedWidgets(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val widgetThemes by store.allWidgetThemes.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val analogConfigs by store.allWidgetConfigs.collectAsStateWithLifecycle(initialValue = emptyMap())
+
+    val placedItems = remember(placed, widgetThemes, analogConfigs) {
+        val countsByKind = placed.groupingBy { it.kind }.eachCount()
+        val seenByKind = mutableMapOf<WidgetKind, Int>()
+        placed.map { entry ->
+            val seq = (seenByKind[entry.kind] ?: 0) + 1
+            seenByKind[entry.kind] = seq
+            val theme = if (entry.kind == WidgetKind.ANALOG) {
+                analogConfigs[entry.appWidgetId]?.let { cfg ->
+                    WidgetThemeConfig(
+                        colour = cfg.colour,
+                        palette = cfg.palette,
+                        appearance = cfg.appearance,
+                        amoledBlack = cfg.amoledBlack,
+                    )
+                } ?: WidgetThemeConfig()
+            } else {
+                widgetThemes[entry.appWidgetId] ?: WidgetThemeConfig()
+            }
+            PlacedWidgetItem(
+                appWidgetId = entry.appWidgetId,
+                kind = entry.kind,
+                instanceNumber = if ((countsByKind[entry.kind] ?: 0) > 1) seq else null,
+                theme = theme,
+            )
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         WidgetsSheetContent(
+            settings = settings,
             canPin = canPin,
+            placedWidgets = placedItems,
+            onConfigure = { item ->
+                haptics.play(Haptic.Tap)
+                WidgetEntryPoints.configureWidget(context, item.kind, item.appWidgetId)
+            },
             onPin = { kind ->
                 haptics.play(Haptic.Confirm)
                 WidgetEntryPoints.requestPin(context, kind, settings)
@@ -100,8 +167,11 @@ fun WidgetsSheet(
 
 @Composable
 internal fun WidgetsSheetContent(
+    settings: ClockSettings = ClockSettings(),
     canPin: Boolean = true,
     initialCategory: WidgetCategory? = null,
+    placedWidgets: List<PlacedWidgetItem> = emptyList(),
+    onConfigure: (PlacedWidgetItem) -> Unit = {},
     onPin: (WidgetKind) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -145,7 +215,24 @@ internal fun WidgetsSheetContent(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        if (placedWidgets.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            SettingsSectionLabel("On your home screen")
+            SettingsGroup {
+                placedWidgets.forEachIndexed { idx, item ->
+                    PlacedWidgetCard(
+                        item = item,
+                        settings = settings,
+                        position = cardPosition(idx, placedWidgets.size),
+                        onConfigure = { onConfigure(item) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            SettingsSectionLabel("Add a widget")
+        } else {
+            Spacer(Modifier.height(12.dp))
+        }
 
         // Filter chips: All · Clocks · Expressive · Utility
         Row(
@@ -188,6 +275,137 @@ internal fun WidgetsSheetContent(
                     position = cardPosition(idx, visibleKinds.size),
                     canPin = canPin,
                     onAdd = { onPin(kind) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacedWidgetCard(
+    item: PlacedWidgetItem,
+    settings: ClockSettings,
+    position: CardPosition,
+    onConfigure: () -> Unit,
+) {
+    val context = LocalContext.current
+    val appScheme = MaterialTheme.colorScheme
+    val widgetScheme = remember(context, settings, item.theme, appScheme) {
+        if (item.theme.isDefaultFollowApp) {
+            appScheme
+        } else {
+            WidgetColours.resolveScheme(context, settings, item.theme)
+        }
+    }
+    val press = remember { MutableInteractionSource() }
+    val displayTitle = if (item.instanceNumber != null) {
+        "${item.kind.title} #${item.instanceNumber}"
+    } else {
+        item.kind.title
+    }
+    val customized = !item.theme.isDefaultFollowApp
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = cardShape(position),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressScale(press, pressed = 0.985f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = press,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    onClick = onConfigure,
+                )
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MaterialTheme(colorScheme = widgetScheme) {
+                WidgetMiniPreview(item.kind, Modifier.size(width = 108.dp, height = 66.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf(
+                            widgetScheme.primary,
+                            widgetScheme.tertiary,
+                            widgetScheme.surfaceContainerHighest,
+                        ).forEach { swatch ->
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        0.5.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        CircleShape,
+                                    ),
+                            )
+                        }
+                    }
+                    Text(
+                        item.theme.summary(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (customized) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (customized) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (customized) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                    )
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    if (item.kind == WidgetKind.ANALOG) Icons.Rounded.Tune else Icons.Rounded.Palette,
+                    contentDescription = null,
+                    tint = if (customized) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    if (item.kind == WidgetKind.ANALOG) "Edit" else "Theme",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = if (customized) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
                 )
             }
         }
@@ -584,7 +802,7 @@ internal fun WidgetMiniPreview(kind: WidgetKind, modifier: Modifier = Modifier) 
         WidgetKind.DAY_PROGRESS -> Box(
             modifier
                 .clip(RoundedCornerShape(14.dp))
-                .background(surfaceHighest)
+                .background(if (scheme.surfaceContainerHigh == Color.Black) Color.Black else surfaceHighest)
                 .border(0.75.dp, outlineVariant.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 9.dp, vertical = 7.dp),
         ) {
@@ -595,8 +813,8 @@ internal fun WidgetMiniPreview(kind: WidgetKind, modifier: Modifier = Modifier) 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text("Afternoon", fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold, color = onVariant)
-                        Text("64%", fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = onSurface)
+                        Text("Afternoon", fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold, color = onVariant, maxLines = 1)
+                        Text("64%", fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = onSurface, maxLines = 1)
                     }
                     Box(
                         Modifier
@@ -604,7 +822,7 @@ internal fun WidgetMiniPreview(kind: WidgetKind, modifier: Modifier = Modifier) 
                             .background(tertiaryContainer)
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
-                        Text("8h left", fontSize = 6.5.sp, fontWeight = FontWeight.Bold, color = onTertiaryContainer)
+                        Text("8h left", fontSize = 6.5.sp, fontWeight = FontWeight.Bold, color = onTertiaryContainer, maxLines = 1, softWrap = false)
                     }
                 }
                 Canvas(Modifier.fillMaxWidth().height(18.dp)) {

@@ -99,6 +99,82 @@ fun AnalogPresetsGridLight() {
     }
 }
 
+@Preview(name = "WidgetTheme_Customizer_Dark", device = "spec:width=412dp,height=892dp,dpi=420", showBackground = true)
+@Composable
+fun WidgetThemeCustomizerPreview() {
+    val settings = ClockSettings(theme = ThemeSettings(palette = Palette.CONCEPT, darkMode = DarkMode.DARK))
+    ClockTheme(settings.theme) {
+        app.materialclock.widget.WidgetThemeConfigScreen(
+            kind = app.materialclock.widget.WidgetKind.DAY_PROGRESS,
+            initial = app.materialclock.data.WidgetThemeConfig(
+                colour = app.materialclock.data.ColourSource.PALETTE,
+                palette = Palette.FOREST,
+                appearance = app.materialclock.data.WidgetAppearance.DARK,
+                amoledBlack = true,
+            ),
+            settings = settings,
+            onCancel = {},
+            onSave = {},
+        )
+    }
+}
+
+@Preview(name = "Studio_Placed_Independent_Themes", device = "spec:width=412dp,height=980dp,dpi=420", showBackground = true)
+@Composable
+fun WidgetStudioPlacedDark() {
+    val settings = ClockSettings(theme = ThemeSettings(palette = Palette.CONCEPT, darkMode = DarkMode.DARK))
+    val placed = listOf(
+        app.materialclock.ui.sheets.PlacedWidgetItem(
+            appWidgetId = 101,
+            kind = app.materialclock.widget.WidgetKind.DAY_PROGRESS,
+            instanceNumber = null,
+            theme = app.materialclock.data.WidgetThemeConfig(
+                colour = app.materialclock.data.ColourSource.PALETTE,
+                palette = Palette.FOREST,
+                appearance = app.materialclock.data.WidgetAppearance.DARK,
+                amoledBlack = true,
+            ),
+        ),
+        app.materialclock.ui.sheets.PlacedWidgetItem(
+            appWidgetId = 102,
+            kind = app.materialclock.widget.WidgetKind.FLIP,
+            instanceNumber = null,
+            theme = app.materialclock.data.WidgetThemeConfig(
+                colour = app.materialclock.data.ColourSource.PALETTE,
+                palette = Palette.CORAL,
+                appearance = app.materialclock.data.WidgetAppearance.LIGHT,
+            ),
+        ),
+        app.materialclock.ui.sheets.PlacedWidgetItem(
+            appWidgetId = 103,
+            kind = app.materialclock.widget.WidgetKind.STACKED,
+            instanceNumber = 1,
+            theme = app.materialclock.data.WidgetThemeConfig(),
+        ),
+        app.materialclock.ui.sheets.PlacedWidgetItem(
+            appWidgetId = 104,
+            kind = app.materialclock.widget.WidgetKind.STACKED,
+            instanceNumber = 2,
+            theme = app.materialclock.data.WidgetThemeConfig(
+                colour = app.materialclock.data.ColourSource.PALETTE,
+                palette = Palette.LAGOON,
+                appearance = app.materialclock.data.WidgetAppearance.DARK,
+            ),
+        ),
+    )
+    ClockTheme(settings.theme) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+                WidgetsSheetContent(
+                    settings = settings,
+                    canPin = true,
+                    placedWidgets = placed,
+                )
+            }
+        }
+    }
+}
+
 /**
  * Renders the REAL pixel-exact Android Canvas bitmaps produced by Samay's widget providers so we
  * can visually inspect spacing, sheen, contrast, and alignment headlessly with `android preview render`.

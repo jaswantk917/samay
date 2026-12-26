@@ -17,6 +17,7 @@ import app.materialclock.core.Alarm
 import app.materialclock.core.nextAlarm
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.ui.screens.formatHorizonTag
 import app.materialclock.widget.WidgetRenderUtils.withAlpha
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,14 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).deleteWidgetThemes(appWidgetIds) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).remapWidgetThemes(oldWidgetIds, newWidgetIds) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -83,6 +92,11 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        suspend fun refreshId(context: Context, appWidgetId: Int) {
+            val app = context.applicationContext
+            updateIds(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId))
+        }
+
         fun previewViews(context: Context, settings: ClockSettings, next: Pair<Alarm, ZonedDateTime>? = null): RemoteViews {
             val now = ZonedDateTime.now()
             val sample = next ?: (Alarm(1L, LocalTime.of(6, 45), "Run", Alarm.WEEKDAYS) to now.plusHours(7))
@@ -101,9 +115,10 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
             val settings = store.settingsSafe()
             val next = store.alarmsSafe().nextAlarm(ZonedDateTime.now())
             ids.forEach { id ->
+                val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
                 val views = WidgetRenderUtils.buildResponsive(context, options, 290, 148) { _, _, wDp, hDp ->
-                    renderOne(context, settings, next, wDp, hDp)
+                    renderOne(context, settings, next, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -115,8 +130,9 @@ class EditorialClockWidgetProvider : AppWidgetProvider() {
             next: Pair<Alarm, ZonedDateTime>?,
             wDp: Float,
             hDp: Float,
+            theme: WidgetThemeConfig? = null,
         ): RemoteViews {
-            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val views = RemoteViews(context.packageName, R.layout.widget_editorial_clock)
             views.setOnClickPendingIntent(R.id.widget_root, Notifications.openApp(context, Notifications.TAB_ALARMS))
 

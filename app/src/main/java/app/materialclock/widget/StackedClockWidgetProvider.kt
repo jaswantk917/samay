@@ -25,6 +25,7 @@ import app.materialclock.core.Alarm
 import app.materialclock.core.nextAlarm
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.ui.screens.formatHorizonTag
 import app.materialclock.widget.WidgetRenderUtils.blendArgb
 import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
@@ -58,6 +59,14 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).deleteWidgetThemes(appWidgetIds) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).remapWidgetThemes(oldWidgetIds, newWidgetIds) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -96,6 +105,11 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        suspend fun refreshId(context: Context, appWidgetId: Int) {
+            val app = context.applicationContext
+            updateIds(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId))
+        }
+
         fun previewViews(context: Context, settings: ClockSettings, next: Pair<Alarm, ZonedDateTime>? = null): RemoteViews {
             val density = context.resources.displayMetrics.density
             val px = (176 * density).roundToInt().coerceAtLeast(176)
@@ -114,9 +128,10 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             val settings = store.settingsSafe()
             val next = store.alarmsSafe().nextAlarm(ZonedDateTime.now())
             ids.forEach { id ->
+                val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
                 val views = WidgetRenderUtils.buildResponsive(context, options, 150, 150) { wPx, hPx, wDp, hDp ->
-                    renderOne(context, settings, next, wPx, hPx, wDp, hDp)
+                    renderOne(context, settings, next, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -130,6 +145,7 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             h: Int,
             wDp: Float,
             hDp: Float,
+            theme: WidgetThemeConfig? = null,
         ): RemoteViews {
             val minDimDp = minOf(wDp, hDp)
             // Scale numerals & metadata in dp (immune to system fontScale) so the bottom aperture
@@ -137,7 +153,7 @@ class StackedClockWidgetProvider : AppWidgetProvider() {
             val digitDp = (minDimDp * 0.275f).coerceIn(28f, 62f)
             val metaDp = (minDimDp * 0.064f).coerceIn(8.5f, 12.5f)
 
-            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
             val (cw, ch, _) = WidgetRenderUtils.capBitmapSize(w, h, density, maxEdgePx = 560)
             val bitmap = renderCookieMedallion(

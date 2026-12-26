@@ -11,4 +11,6 @@
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/preview_widget_stopwatch"
     android:previewLayout="@layout/preview_widget_stopwatch"
-    android:description="@string/widget_stopwatch_description" />
+    android:description="@string/widget_stopwatch_description"
+    android:configure="app.materialclock.widget.WidgetThemeConfigActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

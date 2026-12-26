@@ -40,8 +40,14 @@ enum class WidgetKind(
     STOPWATCH("Live stopwatch", "Start · Lap · Reset", "3 × 2", WidgetCategory.UTILITY),
 }
 
+/** One placed widget instance currently sitting on the user's home screen. */
+data class PlacedWidget(
+    val appWidgetId: Int,
+    val kind: WidgetKind,
+)
+
 /**
- * Ways to reach and pin Samay's widgets from inside the app.
+ * Ways to reach, pin, and independently theme Samay's widgets from inside the app.
  *
  * Every pin request passes a live rendered [RemoteViews] in [AppWidgetManager.EXTRA_APPWIDGET_PREVIEW]
  * so the launcher's "Add to home screen" sheet displays the real widget instead of an empty grid
@@ -49,12 +55,68 @@ enum class WidgetKind(
  */
 object WidgetEntryPoints {
 
-    fun reconfigure(context: Context, appWidgetId: Int) {
+    fun componentFor(context: Context, kind: WidgetKind): ComponentName = when (kind) {
+        WidgetKind.ANALOG -> ClockWidgetProvider.component(context)
+        WidgetKind.FLIP -> FlipClockWidgetProvider.component(context)
+        WidgetKind.EDITORIAL -> EditorialClockWidgetProvider.component(context)
+        WidgetKind.STACKED -> StackedClockWidgetProvider.component(context)
+        WidgetKind.PILL_DUO -> PillDuoWidgetProvider.component(context)
+        WidgetKind.HORIZON -> HorizonWidgetProvider.component(context)
+        WidgetKind.DAY_PROGRESS -> DayProgressWidgetProvider.component(context)
+        WidgetKind.NEXT_ALARM -> NextAlarmWidgetProvider.component(context)
+        WidgetKind.WORLD -> WorldClockWidgetProvider.component(context)
+        WidgetKind.TIMER -> TimerWidgetProvider.component(context)
+        WidgetKind.STOPWATCH -> StopwatchWidgetProvider.component(context)
+    }
+
+    fun kindForComponent(context: Context, component: ComponentName): WidgetKind? =
+        WidgetKind.entries.firstOrNull { componentFor(context, it).className == component.className }
+
+    /** Returns every Samay widget currently placed on the user's home screen across all 11 types. */
+    fun placedWidgets(context: Context): List<PlacedWidget> {
+        val manager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return emptyList()
+        return buildList {
+            WidgetKind.entries.forEach { kind ->
+                val ids = runCatching { manager.getAppWidgetIds(componentFor(context, kind)) }
+                    .getOrDefault(IntArray(0))
+                ids.sorted().forEach { id -> add(PlacedWidget(appWidgetId = id, kind = kind)) }
+            }
+        }
+    }
+
+    fun reconfigure(context: Context, appWidgetId: Int) =
+        configureWidget(context, WidgetKind.ANALOG, appWidgetId)
+
+    /** Opens the independent customizer for one specific placed widget instance. */
+    fun configureWidget(context: Context, kind: WidgetKind, appWidgetId: Int) {
+        val target = if (kind == WidgetKind.ANALOG) {
+            ClockWidgetConfigActivity::class.java
+        } else {
+            WidgetThemeConfigActivity::class.java
+        }
         context.startActivity(
-            Intent(context, ClockWidgetConfigActivity::class.java)
+            Intent(context, target)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
         )
+    }
+
+    /** Re-renders one specific placed widget immediately after its theme or configuration changes. */
+    suspend fun refreshWidget(context: Context, kind: WidgetKind, appWidgetId: Int) {
+        val app = context.applicationContext
+        when (kind) {
+            WidgetKind.ANALOG -> ClockWidgetRenderer.update(app, AppWidgetManager.getInstance(app), appWidgetId)
+            WidgetKind.FLIP -> FlipClockWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.EDITORIAL -> EditorialClockWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.STACKED -> StackedClockWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.PILL_DUO -> PillDuoWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.HORIZON -> HorizonWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.DAY_PROGRESS -> DayProgressWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.NEXT_ALARM -> NextAlarmWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.WORLD -> WorldClockWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.TIMER -> TimerWidgetProvider.refreshId(app, appWidgetId)
+            WidgetKind.STOPWATCH -> StopwatchWidgetProvider.refreshId(app, appWidgetId)
+        }
     }
 
     /** Whether the current launcher will honour a pin request at all. */
@@ -65,19 +127,7 @@ object WidgetEntryPoints {
     /** Pins [kind] with a live rendered preview in the launcher's confirmation sheet. */
     fun requestPin(context: Context, kind: WidgetKind = WidgetKind.ANALOG, settings: ClockSettings = ClockSettings()) {
         if (!canPin(context)) return
-        val provider: ComponentName = when (kind) {
-            WidgetKind.ANALOG -> ClockWidgetProvider.component(context)
-            WidgetKind.FLIP -> FlipClockWidgetProvider.component(context)
-            WidgetKind.EDITORIAL -> EditorialClockWidgetProvider.component(context)
-            WidgetKind.STACKED -> StackedClockWidgetProvider.component(context)
-            WidgetKind.PILL_DUO -> PillDuoWidgetProvider.component(context)
-            WidgetKind.HORIZON -> HorizonWidgetProvider.component(context)
-            WidgetKind.DAY_PROGRESS -> DayProgressWidgetProvider.component(context)
-            WidgetKind.NEXT_ALARM -> NextAlarmWidgetProvider.component(context)
-            WidgetKind.WORLD -> WorldClockWidgetProvider.component(context)
-            WidgetKind.TIMER -> TimerWidgetProvider.component(context)
-            WidgetKind.STOPWATCH -> StopwatchWidgetProvider.component(context)
-        }
+        val provider = componentFor(context, kind)
         val preview: RemoteViews = when (kind) {
             WidgetKind.ANALOG -> ClockWidgetRenderer.previewViews(context, settings)
             WidgetKind.FLIP -> FlipClockWidgetProvider.previewViews(context, settings)

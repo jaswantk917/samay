@@ -260,6 +260,24 @@ fun WidgetConfigScreen(
                 if (config.colour == ColourSource.PALETTE) {
                     PaletteCarousel(config.palette) { config = config.copy(palette = it) }
                 }
+                OptionGroup(
+                    "Appearance",
+                    config.appearance,
+                    app.materialclock.data.WidgetAppearance.entries,
+                    { it.label },
+                ) {
+                    config = config.copy(
+                        appearance = it,
+                        amoledBlack = if (it == app.materialclock.data.WidgetAppearance.LIGHT) false else config.amoledBlack,
+                    )
+                }
+                if (config.appearance != app.materialclock.data.WidgetAppearance.LIGHT) {
+                    SwitchRow(
+                        title = "AMOLED pure black",
+                        checked = config.amoledBlack,
+                        onChange = { config = config.copy(amoledBlack = it) },
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
             }
             }
@@ -539,7 +557,7 @@ private fun HandCarousel(
         optionLabel = { it.label },
         onSelect = onSelect,
     ) { style, selected ->
-        val colours = remember(settings, config.colour, config.palette) {
+        val colours = remember(settings, config.colour, config.palette, config.appearance, config.amoledBlack) {
             WidgetColours.resolve(context, config, settings)
         }
         // Unselected shows the hand in the colour it will really be; this is the only place the
@@ -571,7 +589,7 @@ private fun HandCarousel(
 
 /** The palettes, as the three-accent gradients the app's own picker uses. */
 @Composable
-private fun PaletteCarousel(value: Palette, onSelect: (Palette) -> Unit) {
+internal fun PaletteCarousel(value: Palette, onSelect: (Palette) -> Unit) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     OptionCarousel(
         label = "Palette",
@@ -631,7 +649,7 @@ private fun IndexCarousel(
             Text("None", style = MaterialTheme.typography.labelLarge, color = onCell)
         } else {
             val ink = onCell.toArgb()
-            val bitmap = remember(option, settings, config.colour, config.palette, ink, density) {
+            val bitmap = remember(option, settings, config.colour, config.palette, config.appearance, config.amoledBlack, ink, density) {
                 val px = with(density) { 62.dp.toPx() }.toInt()
                 // Stripped to nothing but the marks: no fill, no stroke, no numerals, no date. The
                 // cell then shows the one thing being chosen.
@@ -758,7 +776,7 @@ private fun Note(text: String) {
  * Shared by the live preview and every preset tile, so a tile can never drift from what the
  * configuration it represents actually produces.
  */
-private fun renderStill(
+internal fun renderStill(
     context: android.content.Context,
     config: WidgetConfig,
     settings: ClockSettings,

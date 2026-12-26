@@ -11,4 +11,6 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/preview_widget_world_clock"
     android:previewLayout="@layout/preview_widget_world_clock"
-    android:description="@string/widget_world_description" />
+    android:description="@string/widget_world_description"
+    android:configure="app.materialclock.widget.WidgetThemeConfigActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

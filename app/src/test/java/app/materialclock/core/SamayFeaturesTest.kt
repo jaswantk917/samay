@@ -422,5 +422,93 @@ class SamayFeaturesTest {
         // If both a long timer and a short timer run simultaneously, keep screen on for the short one.
         assertEquals(true, shouldKeepScreenOnForTimers(listOf(over3m, exact3m), nowMs))
     }
+
+    @Test
+    fun widgetIndependentThemingResolvesPerWidgetWithoutAffectingApp() {
+        val appLight = app.materialclock.data.ClockSettings(
+            theme = app.materialclock.data.ThemeSettings(
+                palette = app.materialclock.ui.theme.Palette.CONCEPT,
+                darkMode = app.materialclock.data.DarkMode.LIGHT,
+                dynamicColor = false,
+                amoledBlack = false,
+            ),
+        )
+        val appDarkAmoled = app.materialclock.data.ClockSettings(
+            theme = app.materialclock.data.ThemeSettings(
+                palette = app.materialclock.ui.theme.Palette.CONCEPT,
+                darkMode = app.materialclock.data.DarkMode.DARK,
+                dynamicColor = true,
+                amoledBlack = true,
+            ),
+        )
+        val fakeDynLight = app.materialclock.ui.theme.Palette.AZURE.light
+        val fakeDynDark = app.materialclock.ui.theme.Palette.AZURE.dark
+        val dynProvider: (Boolean) -> androidx.compose.material3.ColorScheme = { dark ->
+            if (dark) fakeDynDark else fakeDynLight
+        }
+
+        // 1. Default follows app completely (including dynamicColor & AMOLED).
+        val defaultTheme = app.materialclock.data.WidgetThemeConfig()
+        assertEquals("Follows app", defaultTheme.summary())
+        val followedLight = app.materialclock.widget.WidgetColours.resolveSchemePure(
+            appLight, defaultTheme, systemDark = true, dynamicScheme = dynProvider,
+        )
+        assertEquals(app.materialclock.ui.theme.Palette.CONCEPT.light.primary, followedLight.primary)
+        val followedDarkAmoled = app.materialclock.widget.WidgetColours.resolveSchemePure(
+            appDarkAmoled, defaultTheme, systemDark = false, dynamicScheme = dynProvider,
+        )
+        assertEquals(fakeDynDark.primary, followedDarkAmoled.primary)
+        assertEquals(androidx.compose.ui.graphics.Color.Black, followedDarkAmoled.surface)
+
+        // 2. Custom Palette + forced Dark + AMOLED overrides a Light app independently.
+        val forestAmoled = app.materialclock.data.WidgetThemeConfig(
+            colour = app.materialclock.data.ColourSource.PALETTE,
+            palette = app.materialclock.ui.theme.Palette.FOREST,
+            appearance = app.materialclock.data.WidgetAppearance.DARK,
+            amoledBlack = true,
+        )
+        assertEquals("Forest · AMOLED", forestAmoled.summary())
+        val resolvedForest = app.materialclock.widget.WidgetColours.resolveSchemePure(
+            appLight, forestAmoled, systemDark = false, dynamicScheme = dynProvider,
+        )
+        assertEquals(app.materialclock.ui.theme.Palette.FOREST.dark.primary, resolvedForest.primary)
+        assertEquals(androidx.compose.ui.graphics.Color.Black, resolvedForest.surface)
+        assertEquals(androidx.compose.ui.graphics.Color.Black, resolvedForest.surfaceContainerHigh)
+
+        // 3. Forced Light overrides a Dark AMOLED Dynamic app cleanly.
+        val coralLight = app.materialclock.data.WidgetThemeConfig(
+            colour = app.materialclock.data.ColourSource.PALETTE,
+            palette = app.materialclock.ui.theme.Palette.CORAL,
+            appearance = app.materialclock.data.WidgetAppearance.LIGHT,
+            amoledBlack = false,
+        )
+        assertEquals("Coral · Light", coralLight.summary())
+        val resolvedCoral = app.materialclock.widget.WidgetColours.resolveSchemePure(
+            appDarkAmoled, coralLight, systemDark = true, dynamicScheme = dynProvider,
+        )
+        assertEquals(app.materialclock.ui.theme.Palette.CORAL.light.primary, resolvedCoral.primary)
+        assertEquals(app.materialclock.ui.theme.Palette.CORAL.light.surface, resolvedCoral.surface)
+
+        // 4. Independent Wallpaper (Dynamic) works even when the app itself disables dynamicColor.
+        val wallpaperDark = app.materialclock.data.WidgetThemeConfig(
+            colour = app.materialclock.data.ColourSource.DYNAMIC,
+            appearance = app.materialclock.data.WidgetAppearance.DARK,
+        )
+        assertEquals("Wallpaper · Dark", wallpaperDark.summary())
+        val resolvedWallpaper = app.materialclock.widget.WidgetColours.resolveSchemePure(
+            appLight, wallpaperDark, systemDark = false, dynamicScheme = dynProvider,
+        )
+        assertEquals(fakeDynDark.primary, resolvedWallpaper.primary)
+
+        // 5. Independent AMOLED toggle on App colours produces pure black in dark mode even when app AMOLED is off.
+        val appDarkNoAmoled = appLight.copy(theme = appLight.theme.copy(darkMode = app.materialclock.data.DarkMode.DARK))
+        val amoledOnly = app.materialclock.data.WidgetThemeConfig(amoledBlack = true)
+        assertEquals("App colours · AMOLED", amoledOnly.summary())
+        val resolvedAmoledOnly = app.materialclock.widget.WidgetColours.resolveSchemePure(
+            appDarkNoAmoled, amoledOnly, systemDark = true, dynamicScheme = dynProvider,
+        )
+        assertEquals(androidx.compose.ui.graphics.Color.Black, resolvedAmoledOnly.surface)
+    }
 }
+
 

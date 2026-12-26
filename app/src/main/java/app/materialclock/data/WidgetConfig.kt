@@ -42,6 +42,10 @@ data class WidgetConfig(
     val colour: ColourSource = ColourSource.FOLLOW_APP,
     /** Only read when [colour] is [ColourSource.PALETTE]. */
     val palette: Palette = Palette.CONCEPT,
+    /** Independent Light / Dark override for this placed widget, or [WidgetAppearance.FOLLOW_APP]. */
+    val appearance: WidgetAppearance = WidgetAppearance.FOLLOW_APP,
+    /** Pure `#000000` AMOLED surfaces when this widget renders in dark mode independently. */
+    val amoledBlack: Boolean = false,
 )
 
 /**
@@ -276,4 +280,49 @@ enum class ColourSource(val label: String) {
     FOLLOW_APP("App"),
     DYNAMIC("Wallpaper"),
     PALETTE("Palette"),
+}
+
+/** Independent light/dark override for an individual placed widget. */
+enum class WidgetAppearance(val label: String) {
+    FOLLOW_APP("App"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+/**
+ * Per-widget-ID theme override for any Samay home-screen widget.
+ *
+ * Defaults to following Samay's app theme completely; changing any field customizes ONLY that
+ * specific placed widget instance without touching the app or other widgets on your home screen.
+ */
+data class WidgetThemeConfig(
+    val colour: ColourSource = ColourSource.FOLLOW_APP,
+    /** Only read when [colour] is [ColourSource.PALETTE]. */
+    val palette: Palette = Palette.CONCEPT,
+    val appearance: WidgetAppearance = WidgetAppearance.FOLLOW_APP,
+    /** Applies pure `#000000` AMOLED surfaces when this widget renders dark independently. */
+    val amoledBlack: Boolean = false,
+) {
+    val isDefaultFollowApp: Boolean
+        get() = colour == ColourSource.FOLLOW_APP &&
+            appearance == WidgetAppearance.FOLLOW_APP &&
+            !amoledBlack
+
+    /** Compact human summary for the Widgets Studio "On your home screen" list. */
+    fun summary(): String {
+        if (isDefaultFollowApp) return "Follows app"
+        val source = when (colour) {
+            ColourSource.FOLLOW_APP -> "App colours"
+            ColourSource.DYNAMIC -> "Wallpaper"
+            ColourSource.PALETTE -> palette.displayName
+        }
+        val mode = when {
+            appearance == WidgetAppearance.DARK && amoledBlack -> "AMOLED"
+            appearance == WidgetAppearance.DARK -> "Dark"
+            appearance == WidgetAppearance.LIGHT -> "Light"
+            amoledBlack -> "AMOLED"
+            else -> null
+        }
+        return listOfNotNull(source, mode).joinToString(" · ")
+    }
 }

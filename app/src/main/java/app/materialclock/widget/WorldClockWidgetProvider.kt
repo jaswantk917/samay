@@ -23,6 +23,7 @@ import app.materialclock.alarm.Notifications
 import app.materialclock.core.WorldCity
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.widget.WidgetRenderUtils.blendArgb
 import app.materialclock.widget.WidgetRenderUtils.capBitmapSize
 import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
@@ -58,6 +59,14 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).deleteWidgetThemes(appWidgetIds) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).remapWidgetThemes(oldWidgetIds, newWidgetIds) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -102,6 +111,11 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        suspend fun refreshId(context: Context, appWidgetId: Int) {
+            val app = context.applicationContext
+            updateIds(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId))
+        }
+
         /** Picks up to [limit] cities from [saved], falling back to curated global defaults. */
         internal fun resolveWidgetCities(saved: List<WorldCity>, limit: Int = 3): List<WorldCity> =
             (if (saved.isNotEmpty()) saved else DEFAULT_CITIES).take(limit.coerceIn(1, 3))
@@ -133,10 +147,11 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
             val saved = store.citiesSafe()
             val nowMs = System.currentTimeMillis()
             ids.forEach { id ->
+                val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
                 val views = WidgetRenderUtils.buildResponsive(context, options, 300, 144) { wPx, hPx, wDp, hDp ->
                     val maxSlots = if (wDp < 215f) 2 else 3
-                    renderOne(context, settings, resolveWidgetCities(saved, maxSlots), nowMs, wPx, hPx, wDp, hDp)
+                    renderOne(context, settings, resolveWidgetCities(saved, maxSlots), nowMs, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -151,8 +166,9 @@ class WorldClockWidgetProvider : AppWidgetProvider() {
             rawH: Int,
             wDp: Float,
             hDp: Float,
+            theme: WidgetThemeConfig? = null,
         ): RemoteViews {
-            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
             val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 880)
             val nightFlags = cities.map { it.isNight(nowUtcMillis) }

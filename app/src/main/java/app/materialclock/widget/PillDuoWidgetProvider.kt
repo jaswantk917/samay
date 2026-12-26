@@ -25,6 +25,7 @@ import app.materialclock.core.Alarm
 import app.materialclock.core.nextAlarm
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.ui.screens.formatHorizonTag
 import app.materialclock.widget.WidgetRenderUtils.blendArgb
 import app.materialclock.widget.WidgetRenderUtils.capBitmapSize
@@ -57,6 +58,14 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).deleteWidgetThemes(appWidgetIds) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).remapWidgetThemes(oldWidgetIds, newWidgetIds) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -95,6 +104,11 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        suspend fun refreshId(context: Context, appWidgetId: Int) {
+            val app = context.applicationContext
+            updateIds(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId))
+        }
+
         fun previewViews(context: Context, settings: ClockSettings, next: Pair<Alarm, ZonedDateTime>? = null): RemoteViews {
             val now = ZonedDateTime.now()
             val sample = next ?: (Alarm(1L, LocalTime.of(6, 45), "Run", Alarm.WEEKDAYS) to now.plusHours(7))
@@ -122,9 +136,10 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
             val settings = store.settingsSafe()
             val next = store.alarmsSafe().nextAlarm(ZonedDateTime.now())
             ids.forEach { id ->
+                val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
                 val views = WidgetRenderUtils.buildResponsive(context, options, 290, 144) { wPx, hPx, wDp, hDp ->
-                    renderOne(context, settings, next, wPx, hPx, wDp, hDp)
+                    renderOne(context, settings, next, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -138,8 +153,9 @@ class PillDuoWidgetProvider : AppWidgetProvider() {
             rawH: Int,
             wDp: Float,
             hDp: Float,
+            theme: WidgetThemeConfig? = null,
         ): RemoteViews {
-            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
             val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 880)
             val backdrop = renderDuoBackdrop(scheme, w, h, dp)

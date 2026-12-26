@@ -25,6 +25,7 @@ import app.materialclock.core.humanUntil
 import app.materialclock.core.nextAlarm
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.ui.screens.collectHorizonPins
 import app.materialclock.ui.screens.formatHorizonTag
 import app.materialclock.ui.screens.formatRunway
@@ -71,6 +72,14 @@ class HorizonWidgetProvider : AppWidgetProvider() {
         background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).deleteWidgetThemes(appWidgetIds) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).remapWidgetThemes(oldWidgetIds, newWidgetIds) }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
@@ -109,6 +118,11 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        suspend fun refreshId(context: Context, appWidgetId: Int) {
+            val app = context.applicationContext
+            updateIds(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId))
+        }
+
         fun previewViews(context: Context, settings: ClockSettings, alarms: List<Alarm>? = null): RemoteViews {
             val now = ZonedDateTime.now()
             val sampleAlarms = alarms?.takeIf { it.any { a -> a.enabled } } ?: listOf(
@@ -135,9 +149,10 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             val now = ZonedDateTime.now()
             val density = context.resources.displayMetrics.density
             ids.forEach { id ->
+                val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
                 val views = WidgetRenderUtils.buildResponsive(context, options, 280, 150, minPx = 140) { wPx, hPx, _, _ ->
-                    renderOne(context, settings, alarms, now, wPx, hPx, density)
+                    renderOne(context, settings, alarms, now, wPx, hPx, density, theme)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -151,11 +166,12 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             rawW: Int,
             rawH: Int,
             density: Float,
+            theme: WidgetThemeConfig? = null,
         ): RemoteViews {
             val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 960)
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            drawHorizonBitmap(context, canvas, settings, alarms, now, w.toFloat(), h.toFloat(), dp)
+            drawHorizonBitmap(context, canvas, settings, alarms, now, w.toFloat(), h.toFloat(), dp, theme)
 
             val views = RemoteViews(context.packageName, R.layout.widget_horizon)
             views.setImageViewIcon(R.id.horizon_image, bitmap.toLosslessIcon(48 * 1024))
@@ -172,8 +188,9 @@ class HorizonWidgetProvider : AppWidgetProvider() {
             w: Float,
             h: Float,
             dp: Float,
+            theme: WidgetThemeConfig? = null,
         ) {
-            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val cardColor = scheme.surfaceContainerHigh.toArgb()
             val surfaceHighest = scheme.surfaceContainerHighest.toArgb()
             val onSurface = scheme.onSurface.toArgb()

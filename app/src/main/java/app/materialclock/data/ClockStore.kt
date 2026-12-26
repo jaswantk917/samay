@@ -251,6 +251,66 @@ class ClockStore(private val context: Context) {
         }
     }
 
+    /** Per-widget-ID independent theme override for any non-analog Samay widget. */
+    fun widgetTheme(id: Int): Flow<WidgetThemeConfig> =
+        context.prefs.data.map { p -> p[widgetThemeKey(id)]?.let(::parseWidgetTheme) ?: WidgetThemeConfig() }
+
+    /** Live map of all placed widget theme overrides, keyed by `appWidgetId`. */
+    val allWidgetThemes: Flow<Map<Int, WidgetThemeConfig>> = context.prefs.data.map { p ->
+        buildMap {
+            p.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(WIDGET_THEME_PREFIX) && value is String) {
+                    key.name.removePrefix(WIDGET_THEME_PREFIX).toIntOrNull()?.let { id ->
+                        put(id, parseWidgetTheme(value))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Live map of all placed Analog Clock widget configs, keyed by `appWidgetId`. */
+    val allWidgetConfigs: Flow<Map<Int, WidgetConfig>> = context.prefs.data.map { p ->
+        buildMap {
+            p.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(WIDGET_PREFIX) && value is String) {
+                    key.name.removePrefix(WIDGET_PREFIX).toIntOrNull()?.let { id ->
+                        put(id, parseWidgetConfig(value))
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun widgetThemeNow(id: Int): WidgetThemeConfig = widgetTheme(id).first()
+
+    suspend fun widgetThemeSafe(id: Int): WidgetThemeConfig =
+        if (isUserUnlocked(context)) widgetThemeNow(id) else WidgetThemeConfig()
+
+    suspend fun putWidgetTheme(id: Int, theme: WidgetThemeConfig) {
+        context.prefs.edit { p ->
+            if (theme.isDefaultFollowApp) {
+                p.remove(widgetThemeKey(id))
+            } else {
+                p[widgetThemeKey(id)] = encodeWidgetTheme(theme)
+            }
+        }
+    }
+
+    suspend fun deleteWidgetThemes(ids: IntArray) {
+        if (ids.isEmpty()) return
+        context.prefs.edit { p -> ids.forEach { p.remove(widgetThemeKey(it)) } }
+    }
+
+    suspend fun remapWidgetThemes(old: IntArray, new: IntArray) {
+        context.prefs.edit { p ->
+            val carried = old.map { p[widgetThemeKey(it)] }
+            old.forEach { p.remove(widgetThemeKey(it)) }
+            carried.forEachIndexed { i, value ->
+                if (value != null && i < new.size) p[widgetThemeKey(new[i])] = value
+            }
+        }
+    }
+
     suspend fun update(block: (ClockSettings) -> ClockSettings) {
         var updated = ClockSettings()
         context.prefs.edit { p ->
@@ -263,6 +323,8 @@ class ClockStore(private val context: Context) {
     companion object {
         private const val WIDGET_PREFIX = "widget:"
         private fun widgetKey(id: Int) = stringPreferencesKey("$WIDGET_PREFIX$id")
+        private const val WIDGET_THEME_PREFIX = "widget_theme:"
+        private fun widgetThemeKey(id: Int) = stringPreferencesKey("$WIDGET_THEME_PREFIX$id")
 
         private const val BOOT_MIRROR_PREFS = "clock_boot_mirror"
         private const val MIRROR_ALARMS = "alarms"
@@ -462,6 +524,8 @@ private fun encodeWidgetConfig(c: WidgetConfig) = JSONObject()
     .put("datePos", c.datePosition.name)
     .put("colour", c.colour.name)
     .put("palette", c.palette.name)
+    .put("appearance", c.appearance.name)
+    .put("amoled", c.amoledBlack)
     .toString()
 
 /**
@@ -495,8 +559,28 @@ private fun parseWidgetConfig(s: String): WidgetConfig = runCatching {
         datePosition = enumOr(o.optString("datePos"), DatePosition.FOUR_THIRTY),
         colour = enumOr(o.optString("colour"), ColourSource.FOLLOW_APP),
         palette = enumOr(o.optString("palette"), Palette.CONCEPT),
+        appearance = enumOr(o.optString("appearance"), WidgetAppearance.FOLLOW_APP),
+        amoledBlack = o.optBoolean("amoled", false),
     )
 }.getOrDefault(WidgetConfig())
+
+private fun encodeWidgetTheme(t: WidgetThemeConfig) = JSONObject()
+    .put("v", 1)
+    .put("colour", t.colour.name)
+    .put("palette", t.palette.name)
+    .put("appearance", t.appearance.name)
+    .put("amoled", t.amoledBlack)
+    .toString()
+
+private fun parseWidgetTheme(s: String): WidgetThemeConfig = runCatching {
+    val o = JSONObject(s)
+    WidgetThemeConfig(
+        colour = enumOr(o.optString("colour"), ColourSource.FOLLOW_APP),
+        palette = enumOr(o.optString("palette"), Palette.CONCEPT),
+        appearance = enumOr(o.optString("appearance"), WidgetAppearance.FOLLOW_APP),
+        amoledBlack = o.optBoolean("amoled", false),
+    )
+}.getOrDefault(WidgetThemeConfig())
 
 private fun encodeCities(list: List<WorldCity>) = JSONArray().apply {
     list.forEach {

@@ -27,6 +27,7 @@ import app.materialclock.core.Stopwatch
 import app.materialclock.core.clockFormat
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ClockStore
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.widget.WidgetRenderUtils.blendArgb
 import app.materialclock.widget.WidgetRenderUtils.capBitmapSize
 import app.materialclock.widget.WidgetRenderUtils.toLosslessIcon
@@ -62,6 +63,14 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
         background(context) { updateIds(context.applicationContext, manager, intArrayOf(appWidgetId)) }
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).deleteWidgetThemes(appWidgetIds) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        background(context) { ClockStore(context.applicationContext).remapWidgetThemes(oldWidgetIds, newWidgetIds) }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
@@ -93,6 +102,11 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
             CoroutineScope(Dispatchers.Default).launch {
                 updateIds(app, manager, ids)
             }
+        }
+
+        suspend fun refreshId(context: Context, appWidgetId: Int) {
+            val app = context.applicationContext
+            updateIds(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId))
         }
 
         fun previewViews(context: Context, settings: ClockSettings): RemoteViews {
@@ -128,9 +142,10 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
             val settings = store.settingsSafe()
             val sw = store.stopwatchSafe()
             ids.forEach { id ->
+                val theme = store.widgetThemeSafe(id)
                 val options = manager.getAppWidgetOptions(id)
                 val views = WidgetRenderUtils.buildResponsive(context, options, 224, 140) { wPx, hPx, wDp, hDp ->
-                    renderOne(context, settings, sw, wPx, hPx, wDp, hDp)
+                    renderOne(context, settings, sw, wPx, hPx, wDp, hDp, theme)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -144,8 +159,9 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
             rawH: Int,
             wDp: Float,
             hDp: Float,
+            theme: WidgetThemeConfig? = null,
         ): RemoteViews {
-            val scheme = WidgetColours.resolveAppScheme(context, settings)
+            val scheme = WidgetColours.resolveScheme(context, settings, theme)
             val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
             val (w, h, dp) = capBitmapSize(rawW, rawH, density, maxEdgePx = 760)
             val backdrop = renderChronoBackdrop(scheme, sw.running, w, h, dp)

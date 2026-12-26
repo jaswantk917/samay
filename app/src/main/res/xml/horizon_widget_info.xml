@@ -11,4 +11,6 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/preview_widget_horizon"
     android:previewLayout="@layout/preview_widget_horizon"
-    android:description="@string/widget_horizon_description" />
+    android:description="@string/widget_horizon_description"
+    android:configure="app.materialclock.widget.WidgetThemeConfigActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

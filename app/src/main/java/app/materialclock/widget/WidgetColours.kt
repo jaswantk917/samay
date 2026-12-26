@@ -10,81 +10,124 @@ import androidx.compose.ui.graphics.toArgb
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.ColourSource
 import app.materialclock.data.DarkMode
+import app.materialclock.data.WidgetAppearance
 import app.materialclock.data.WidgetConfig
+import app.materialclock.data.WidgetThemeConfig
 import app.materialclock.ui.theme.toAmoledBlack
 
 /**
  * The widget's colours, resolved without Compose.
  *
- * `ColorScheme` is a plain data class (only the *theming* composable is a composable), so the same
- * `Palette` entries and the same `toAmoledBlack` transform the app uses are reachable from a
- * `BroadcastReceiver`. That matters: "match the app" has to mean the identical colours, not an
- * approximation of them.
+ * Every Samay widget (both the configurable Analog Clock and all 10 expressive/utility widgets)
+ * resolves its Material 3 [ColorScheme] through [resolveScheme], supporting completely independent
+ * per-widget Colour Source (`App` / `Wallpaper` / `Palette`), Appearance (`App` / `Light` / `Dark`),
+ * and AMOLED pure black overrides while staying 100% live-synced when set to follow the app.
  */
 object WidgetColours {
 
     /** Resolves the app's active Material 3 ColorScheme (palette/wallpaper + AMOLED) without Compose. */
-    fun resolveAppScheme(context: Context, appSettings: ClockSettings): ColorScheme {
-        val dark = when (appSettings.theme.darkMode) {
-            DarkMode.SYSTEM -> systemDark(context)
-            DarkMode.LIGHT -> false
-            DarkMode.DARK -> true
-        }
-        val t = appSettings.theme
-        val base = if (t.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            dynamic(context, dark)
-        } else if (dark) {
-            t.palette.dark
+    fun resolveAppScheme(context: Context, appSettings: ClockSettings): ColorScheme =
+        resolveScheme(context, appSettings, null)
+
+    /**
+     * Resolves the effective Material 3 [ColorScheme] for one placed widget instance, applying
+     * any independent [theme] override on top of [appSettings].
+     */
+    fun resolveScheme(
+        context: Context,
+        appSettings: ClockSettings,
+        theme: WidgetThemeConfig? = null,
+    ): ColorScheme {
+        val sysDark = systemDark(context)
+        val dynProvider: ((Boolean) -> ColorScheme)? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            { dark ->
+                runCatching { dynamic(context, dark) }.getOrNull()
+                    ?: if (dark) appSettings.theme.palette.dark else appSettings.theme.palette.light
+            }
         } else {
-            t.palette.light
+            null
         }
-        return if (dark && t.amoledBlack) base.toAmoledBlack() else base
+        return resolveSchemePure(
+            appSettings = appSettings,
+            theme = theme ?: WidgetThemeConfig(),
+            systemDark = sysDark,
+            dynamicScheme = dynProvider,
+        )
     }
 
-    fun resolve(context: Context, config: WidgetConfig, appSettings: ClockSettings): FaceRenderer.Colours {
-        val dark = when {
-            config.colour == ColourSource.FOLLOW_APP -> when (appSettings.theme.darkMode) {
-                DarkMode.SYSTEM -> systemDark(context)
+    /** Pure JVM-testable core color resolution shared across all 11 widgets. */
+    internal fun resolveSchemePure(
+        appSettings: ClockSettings,
+        theme: WidgetThemeConfig,
+        systemDark: Boolean,
+        dynamicScheme: ((Boolean) -> ColorScheme)? = null,
+    ): ColorScheme {
+        val appTheme = appSettings.theme
+        val dark = when (theme.appearance) {
+            WidgetAppearance.FOLLOW_APP -> when (appTheme.darkMode) {
+                DarkMode.SYSTEM -> systemDark
                 DarkMode.LIGHT -> false
                 DarkMode.DARK -> true
             }
-            else -> systemDark(context)
+            WidgetAppearance.LIGHT -> false
+            WidgetAppearance.DARK -> true
         }
 
-        val base: ColorScheme = when {
-            config.colour == ColourSource.FOLLOW_APP -> {
-                val t = appSettings.theme
-                if (t.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    dynamic(context, dark)
-                } else if (dark) t.palette.dark else t.palette.light
+        val base: ColorScheme = when (theme.colour) {
+            ColourSource.FOLLOW_APP -> {
+                if (appTheme.dynamicColor && dynamicScheme != null) {
+                    dynamicScheme(dark)
+                } else if (dark) {
+                    appTheme.palette.dark
+                } else {
+                    appTheme.palette.light
+                }
             }
-            config.colour == ColourSource.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                dynamic(context, dark)
-            // Below API 31 "wallpaper colours" has nothing to read, so it falls back to the picked
-            // palette rather than to grey.
-            else -> if (dark) config.palette.dark else config.palette.light
+            ColourSource.DYNAMIC -> {
+                if (dynamicScheme != null) {
+                    dynamicScheme(dark)
+                } else if (dark) {
+                    theme.palette.dark
+                } else {
+                    theme.palette.light
+                }
+            }
+            ColourSource.PALETTE -> if (dark) theme.palette.dark else theme.palette.light
         }
 
-        val amoled = config.colour == ColourSource.FOLLOW_APP && appSettings.theme.amoledBlack
-        val scheme = if (dark && amoled) base.toAmoledBlack() else base
+        val amoled = if (theme.isDefaultFollowApp) {
+            appTheme.amoledBlack
+        } else {
+            theme.amoledBlack || (theme.appearance == WidgetAppearance.FOLLOW_APP && theme.colour == ColourSource.FOLLOW_APP && appTheme.amoledBlack)
+        }
+        return if (dark && amoled) base.toWidgetAmoledBlack() else base
+    }
 
-        // Seven roles, not one accent repeated.
-        //
-        // Every one of these is drawn on the *neutral* surface family, and that is deliberate:
-        // M3 guarantees contrast within a container/on-container pair and for the accent roles
-        // against `surface`, but it guarantees nothing for tertiary-on-primaryContainer. So the
-        // face stays a surface role, one that in a dynamic scheme is already wallpaper-tinted, and
-        // the three hands are free to be genuinely different colours on top of it.
-        //
-        // The hands run primary → tertiary → secondary in that order, and the order is the point.
-        // In a *dynamic* scheme `secondary` is a desaturated near-copy of `primary`, and putting
-        // those two on the hour and minute hands makes the pair read as one colour. By contrast
-        // `tertiary` is rotated well off the seed. So the two hands the eye actually reads take
-        // primary and tertiary, and secondary goes to the second hand, which is a hairline in
-        // motion and does not have to fight for separation.
-        //
-        // The minor indices drop to `onSurfaceVariant` so a dial with four numerals and eight dots
-        // reads as two levels rather than twelve equal marks.
+    /**
+     * Widgets sit directly on the wallpaper and use `surfaceContainerHigh` as their outer card
+     * canvas, so widget AMOLED mode drives `surfaceContainerHigh` to true `#000000` black while
+     * keeping `surfaceContainerHighest` at `#121212` for crisp inner flip tiles and badges.
+     */
+    private fun ColorScheme.toWidgetAmoledBlack(): ColorScheme = toAmoledBlack().copy(
+        surfaceContainer = androidx.compose.ui.graphics.Color(0xFF0A0A0A),
+        surfaceContainerHigh = androidx.compose.ui.graphics.Color.Black,
+        surfaceContainerHighest = androidx.compose.ui.graphics.Color(0xFF121212),
+    )
+
+    fun resolve(context: Context, config: WidgetConfig, appSettings: ClockSettings): FaceRenderer.Colours {
+        val scheme = resolveScheme(
+            context = context,
+            appSettings = appSettings,
+            theme = WidgetThemeConfig(
+                colour = config.colour,
+                palette = config.palette,
+                appearance = config.appearance,
+                amoledBlack = config.amoledBlack,
+            ),
+        )
+
+        // Seven roles, not one accent repeated: drawn on the neutral surface family so primary,
+        // tertiary, and secondary hands stay clearly distinct across dynamic & custom palettes.
         return FaceRenderer.Colours(
             face = scheme.surfaceContainerHigh.toArgb(),
             onFace = scheme.onSurface.toArgb(),
@@ -94,8 +137,6 @@ object WidgetColours {
             hourHand = scheme.primary.toArgb(),
             minuteHand = scheme.tertiary.toArgb(),
             secondHand = scheme.secondary.toArgb(),
-            // Neutral, because the pin sits on top of all three hands and matching any one of them
-            // would make that hand look severed at the centre.
             pin = scheme.onSurface.toArgb(),
         )
     }
@@ -103,13 +144,6 @@ object WidgetColours {
     private fun dynamic(context: Context, dark: Boolean): ColorScheme =
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
-    /**
-     * The host's night mode, not the app's.
-     *
-     * A widget is drawn into the launcher's window, so it has to follow the *system's* mode even
-     * when the app itself is pinned to light or dark. Otherwise a dark home screen carries a white
-     * clock.
-     */
     private fun systemDark(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
