@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.jaswantk917.samay"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.2.5-beta.2"
+        versionCode = 10
+        versionName = "0.2.5-beta.3"
     }
 
     /**

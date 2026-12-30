@@ -172,6 +172,7 @@ fun AlarmsScreen(
     weekStart: WeekStart,
     nowMinuteMillis: Long = System.currentTimeMillis(),
     suggestion: app.materialclock.core.HorizonSuggestion? = null,
+    hiddenAlarmId: Long? = null,
     onToggle: (Long) -> Unit,
     onEdit: (Alarm) -> Unit,
     onEditWithOrigin: ((Alarm, TransitionOrigin?) -> Unit)? = null,
@@ -292,6 +293,7 @@ fun AlarmsScreen(
                         targetWidth = targetWidth,
                         fitMetrics = fitMetrics,
                         highlighted = highlightedId == alarm.id,
+                        lifted = hiddenAlarmId == alarm.id,
                         onToggle = { onToggle(alarm.id) },
                         onEdit = { origin -> openEdit(alarm, origin) },
                         onDelete = { onDelete(alarm) },
@@ -588,6 +590,7 @@ private fun AlarmTile(
     targetWidth: Dp,
     fitMetrics: GridFitMetrics,
     highlighted: Boolean = false,
+    lifted: Boolean = false,
     onToggle: () -> Unit,
     onEdit: (TransitionOrigin?) -> Unit,
     onDelete: () -> Unit,
@@ -655,7 +658,11 @@ private fun AlarmTile(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
-            .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+                alpha = if (lifted) 0f else 1f
+            }
             .pressScale(press)
             .clip(tileShape)
             .combinedClickable(

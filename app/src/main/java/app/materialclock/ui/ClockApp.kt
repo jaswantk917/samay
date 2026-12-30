@@ -276,7 +276,8 @@ fun ClockApp(
                 activeRoute = activeRoute,
                 origin = routeOrigin,
                 onDismissRequest = { activeRoute = null },
-                rootContent = { rootModifier ->
+                rootContent = { rootModifier, airborneRoute ->
+                    val liftedAlarmId = (airborneRoute as? SecondaryRoute.EditAlarm)?.draft?.id?.takeIf { it != 0L }
                     Box(
                         rootModifier
                             .fillMaxSize()
@@ -305,6 +306,7 @@ fun ClockApp(
                                             weekStart = settings.alarms.weekStart,
                                             nowMinuteMillis = minute,
                                             suggestion = horizonSuggestion,
+                                            hiddenAlarmId = liftedAlarmId,
                                             onToggle = { id ->
                                                 val on = alarms.firstOrNull { it.id == id }?.enabled == true
                                                 haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
