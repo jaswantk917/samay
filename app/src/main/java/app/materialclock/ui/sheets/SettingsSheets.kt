@@ -415,15 +415,7 @@ private fun TimerSection(
         }
     }
 
-    val soundName = remember(settings.timers.soundUri) {
-        when (val u = settings.timers.soundUri) {
-            null -> "Default"
-            SILENT -> "Silent"
-            else -> runCatching {
-                RingtoneManager.getRingtone(context, Uri.parse(u))?.getTitle(context)
-            }.getOrNull() ?: "Default"
-        }
-    }
+    val soundName = rememberRingtoneTitle(settings.timers.soundUri, silentToken = SILENT)
 
     SettingsSectionLabel("Timers")
     SettingsGroup {
@@ -529,11 +521,14 @@ private fun PaletteRow(
     onSelect: (Palette) -> Unit,
 ) {
     val context = LocalContext.current
-    val wallpaper = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        null
+    val wallpaper = remember(dark) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            null
+        }
     }
+    val otherPalettes = remember { Palette.entries.filter { it != Palette.CONCEPT } }
 
     LazyRow(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
@@ -552,7 +547,7 @@ private fun PaletteRow(
                 Swatch("Wallpaper", wallpaper, dynamic, onDynamic)
             }
         }
-        items(Palette.entries.filter { it != Palette.CONCEPT }, key = { it.name }) { palette ->
+        items(otherPalettes, key = { it.name }) { palette ->
             Swatch(
                 name = palette.displayName,
                 scheme = if (dark) palette.dark else palette.light,

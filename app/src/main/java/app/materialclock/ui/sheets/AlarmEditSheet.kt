@@ -695,18 +695,7 @@ const val SILENT = "silent"
 const val SHEET_MAX_FRACTION = 0.88f
 
 @Composable
-private fun ringtoneName(uri: String?): String {
-    val context = LocalContext.current
-    return remember(uri) {
-        when {
-            uri == null -> "Default"
-            uri == SILENT -> "Silent"
-            else -> runCatching {
-                RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context)
-            }.getOrNull() ?: "Default"
-        }
-    }
-}
+private fun ringtoneName(uri: String?): String = rememberRingtoneTitle(uri, silentToken = SILENT)
 
 /**
  * Seven day toggles nested neatly inside the Repeat segmented card.
