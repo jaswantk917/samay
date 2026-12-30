@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.AlarmOff
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Snooze
@@ -52,12 +56,10 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,24 +72,26 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.materialclock.alarm.AlarmRingActivity
 import app.materialclock.data.ClockSettings
 import app.materialclock.data.DarkMode
 import app.materialclock.data.HourFormat
 import app.materialclock.data.WeekStart
 import app.materialclock.ui.theme.Palette
 import app.materialclock.ui.util.Haptic
-import app.materialclock.ui.util.SheetColumn
+import app.materialclock.ui.util.NestedDepthPushHost
+import app.materialclock.ui.util.SecondaryPageTopBar
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.stateMorph
 
 /**
- * The shared suite Settings sheet.
+ * The shared suite Settings secondary page.
  *
  * Follows the suite's visual-first M3 Expressive rules in `DESIGN.md`: segmented `24 dp / 4 dp`
  * card groups, a visual Look hero card (theme selector + morphing swatches), zero explanatory
- * prose under self-evident rows, and inline-expanding value pills with at most one open at a time.
+ * prose under self-evident rows, inline-expanding value pills, and a ColorOS-smooth Level-2
+ * parallel depth push into Widgets Studio with 1:1 Predictive Back support.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     settings: ClockSettings,
@@ -100,45 +104,62 @@ fun SettingsSheet(
         expandedKey = if (expandedKey == key) null else key
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        SettingsSheetContent(
-            settings = settings,
-            expandedKey = expandedKey,
-            onToggleExpand = ::toggle,
-            onOpenWidgets = { showWidgets = true },
-            onChange = onChange,
-        )
-    }
-
-    if (showWidgets) {
-        WidgetsSheet(settings = settings, onDismiss = { showWidgets = false })
-    }
+    NestedDepthPushHost(
+        visible = showWidgets,
+        onDismissRequest = { showWidgets = false },
+        parentContent = { parentModifier ->
+            Column(
+                modifier = parentModifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                SecondaryPageTopBar(
+                    title = "Settings",
+                    onNavigateUp = onDismiss,
+                )
+                SettingsSheetContent(
+                    settings = settings,
+                    expandedKey = expandedKey,
+                    showTitle = false,
+                    onToggleExpand = ::toggle,
+                    onOpenWidgets = { showWidgets = true },
+                    onChange = onChange,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
+        childContent = {
+            WidgetsSheet(settings = settings, onDismiss = { showWidgets = false })
+        },
+    )
 }
 
 @Composable
 internal fun SettingsSheetContent(
     settings: ClockSettings,
     expandedKey: String? = null,
+    showTitle: Boolean = true,
     onToggleExpand: (String) -> Unit = {},
     onOpenWidgets: () -> Unit = {},
     onChange: ((ClockSettings) -> ClockSettings) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    SheetColumn(
+    val scroll = rememberScrollState()
+    Column(
         modifier
             .fillMaxWidth()
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
             .navigationBarsPadding()
-            .padding(bottom = 24.dp),
+            .padding(bottom = 28.dp),
     ) {
-        Text(
-            "Settings",
-            style = MaterialTheme.typography.headlineMediumEmphasized,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
+        if (showTitle) {
+            Text(
+                "Settings",
+                style = MaterialTheme.typography.headlineMediumEmphasized,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
 
         LookSection(settings, onChange)
         AlarmSection(settings, expandedKey, onToggleExpand, onChange)
@@ -350,7 +371,7 @@ private fun AlarmSection(
             icon = Icons.AutoMirrored.Rounded.EventNote,
             title = "Calendar awareness",
             checked = settings.alarms.calendarAwareness && calendarGranted,
-            position = CardPosition.BOTTOM,
+            position = CardPosition.MIDDLE,
             onChange = { enable ->
                 if (!enable) {
                     onChange { it.copy(alarms = it.alarms.copy(calendarAwareness = false)) }
@@ -359,6 +380,16 @@ private fun AlarmSection(
                 } else {
                     calendarPermLauncher.launch(android.Manifest.permission.READ_CALENDAR)
                 }
+            },
+        )
+
+        SettingsActionRow(
+            icon = Icons.Rounded.NotificationsActive,
+            title = "Preview alarm screen",
+            trailingText = "Test",
+            position = CardPosition.BOTTOM,
+            onClick = {
+                context.startActivity(AlarmRingActivity.previewIntent(context))
             },
         )
     }

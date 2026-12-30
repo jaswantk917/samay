@@ -32,10 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -75,6 +78,7 @@ fun ClockDock(
     showAdd: Boolean,
     addLabel: String,
     onAdd: () -> Unit,
+    onAddBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Read off the *resolved* scheme rather than `isSystemInDarkTheme()`: the app has its own
@@ -123,7 +127,12 @@ fun ClockDock(
                 DockItem(tab = d, selected = d == selected, dark = dark, onClick = { onSelect(d) })
             }
         }
-        PlusButton(visible = showAdd, label = addLabel, onClick = onAdd)
+        PlusButton(
+            visible = showAdd,
+            label = addLabel,
+            onClick = onAdd,
+            onBoundsChanged = onAddBoundsChanged,
+        )
     }
 }
 
@@ -224,7 +233,12 @@ private fun DockItem(tab: Tab, selected: Boolean, dark: Boolean, onClick: () -> 
  * the pill beside it glide to centre in lockstep instead of jumping when the animation ends.
  */
 @Composable
-private fun PlusButton(visible: Boolean, label: String, onClick: () -> Unit) {
+private fun PlusButton(
+    visible: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    onBoundsChanged: (Rect) -> Unit,
+) {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val grow by animateFloatAsState(if (visible) 1f else 0f, spec, label = "plusGrow")
     val glyph by animateFloatAsState(
@@ -244,6 +258,7 @@ private fun PlusButton(visible: Boolean, label: String, onClick: () -> Unit) {
                 shape = RoundedCornerShape(lerp(FAB_SIZE / 2, FAB_CORNER, grow)),
                 modifier = Modifier
                     .size(FAB_SIZE)
+                    .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
                     .graphicsLayer { scaleX = grow; scaleY = grow },
             ) {
                 Icon(

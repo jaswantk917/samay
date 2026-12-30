@@ -58,8 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -80,6 +83,8 @@ import app.materialclock.ui.theme.ClockTheme
 import app.materialclock.ui.util.Haptic
 import app.materialclock.ui.util.LocalBlur
 import app.materialclock.ui.util.LocalSwipeLock
+import app.materialclock.ui.util.SecondaryPageHost
+import app.materialclock.ui.util.TransitionOrigin
 import app.materialclock.ui.util.edgeBlur
 import app.materialclock.ui.util.rememberHaptics
 import kotlinx.coroutines.flow.drop
@@ -102,14 +107,20 @@ enum class Tab(val label: String, val icon: ImageVector, val key: String) {
     STOPWATCH("Stopwatch", Icons.Outlined.Timer, Notifications.TAB_STOPWATCH),
 }
 
+private sealed interface SecondaryRoute {
+    data class EditAlarm(val draft: Alarm) : SecondaryRoute
+    data object Settings : SecondaryRoute
+    data object AddCity : SecondaryRoute
+}
+
 /**
  * The app shell.
  *
  * Navigation is [ClockDock], a floating pill with a detached add button and no navigation bar, so
  * the alarm grid and the world-clock list run full-bleed to the bottom edge.
  *
- * Every tab shares one header: a large title, one quiet status line (shown only when there is
- * something to say), and a settings button that opens the one shared settings sheet.
+ * Every secondary destination (Edit/New Alarm, Settings → Widgets, Add City) opens through
+ * [SecondaryPageHost] with a ColorOS-smooth Origin Container Morph and 1:1 Predictive Back.
  */
 @Composable
 fun ClockApp(
@@ -125,13 +136,22 @@ fun ClockApp(
             var tab by rememberSaveable {
                 mutableStateOf(startTab?.let { k -> Tab.entries.firstOrNull { it.key == k } } ?: Tab.ALARMS)
             }
-            var editing by remember { mutableStateOf<Alarm?>(null) }
-            var showSettings by remember { mutableStateOf(false) }
-            var addingCity by remember { mutableStateOf(false) }
+            var activeRoute by remember { mutableStateOf<SecondaryRoute?>(null) }
+            var routeOrigin by remember { mutableStateOf<TransitionOrigin?>(null) }
+            var gearBounds by remember { mutableStateOf<Rect?>(null) }
+            var addFabBounds by remember { mutableStateOf<Rect?>(null) }
             var addingTimer by remember { mutableStateOf(false) }
             var worldOffsetMinutes by remember { mutableIntStateOf(0) }
             val snackbar = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
+
+            val gearContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            val fabContainerColor = MaterialTheme.colorScheme.tertiaryContainer
+
+            fun openSecondary(route: SecondaryRoute, origin: TransitionOrigin?) {
+                routeOrigin = origin
+                activeRoute = route
+            }
 
             // Asked once, on first composition. Denying it costs the notifications and nothing else.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -162,7 +182,7 @@ fun ClockApp(
                     }
                 }
                 if (openAddAlarm) {
-                    editing = vm.blankAlarm()
+                    openSecondary(SecondaryRoute.EditAlarm(vm.blankAlarm()), null)
                 }
             }
 
@@ -252,238 +272,276 @@ fun ClockApp(
                 }
             }
 
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface),
-            ) {
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val underDock = navBottom + DOCK_RESERVE
-                val body = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight, bottom = underDock)
-                val edgeToEdge = PaddingValues(top = headerHeight, bottom = underDock)
+            SecondaryPageHost(
+                activeRoute = activeRoute,
+                origin = routeOrigin,
+                onDismissRequest = { activeRoute = null },
+                rootContent = { rootModifier ->
+                    Box(
+                        rootModifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface),
+                    ) {
+                        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val underDock = navBottom + DOCK_RESERVE
+                        val body = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight, bottom = underDock)
+                        val edgeToEdge = PaddingValues(top = headerHeight, bottom = underDock)
 
-                var swipeLocked by remember { mutableStateOf(false) }
-                val lockSwipes = remember { { locked: Boolean -> swipeLocked = locked } }
-                HorizontalPager(
-                    state = pager,
-                    userScrollEnabled = !swipeLocked,
-                    modifier = Modifier.fillMaxSize().edgeBlur(
-                        top = headerHeight,
-                        bottom = navBottom + DOCK_HEIGHT + DOCK_CLEARANCE,
-                    ),
-                ) { page ->
-                    CompositionLocalProvider(LocalSwipeLock provides lockSwipes) {
-                        when (tabs[page]) {
-                            Tab.ALARMS -> {
-                                AlarmsScreen(
-                                    alarms = alarms,
-                                    weekStart = settings.alarms.weekStart,
-                                    nowMinuteMillis = minute,
-                                    suggestion = horizonSuggestion,
-                                    onToggle = { id ->
-                                        val on = alarms.firstOrNull { it.id == id }?.enabled == true
-                                        haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
-                                        vm.toggleAlarm(id)
-                                    },
-                                    onEdit = { haptics.play(Haptic.Tap); editing = it },
-                                    onCreateAt = { time -> editing = vm.blankAlarm(time) },
-                                    onCreateSuggested = { time, title ->
-                                        editing = vm.blankAlarm(time = time, label = title)
-                                    },
-                                    onDismissSuggestion = vm::dismissHorizonSuggestion,
-                                    onSkip = vm::skipNext,
-                                    onDelete = { alarm ->
-                                        haptics.play(Haptic.Delete)
-                                        vm.deleteAlarm(alarm.id)
-                                        scope.launch {
-                                            val r = snackbar.showSnackbar(
-                                                message = "Alarm deleted",
-                                                actionLabel = "Undo",
-                                                duration = SnackbarDuration.Short,
-                                            )
-                                            if (r == SnackbarResult.ActionPerformed) {
-                                                vm.saveAlarm(alarm, skipNext = alarm.skipping(ZonedDateTime.now()) != null)
+                        var swipeLocked by remember { mutableStateOf(false) }
+                        val lockSwipes = remember { { locked: Boolean -> swipeLocked = locked } }
+                        HorizontalPager(
+                            state = pager,
+                            userScrollEnabled = !swipeLocked && activeRoute == null,
+                            modifier = Modifier.fillMaxSize().edgeBlur(
+                                top = headerHeight,
+                                bottom = navBottom + DOCK_HEIGHT + DOCK_CLEARANCE,
+                            ),
+                        ) { page ->
+                            CompositionLocalProvider(LocalSwipeLock provides lockSwipes) {
+                                when (tabs[page]) {
+                                    Tab.ALARMS -> {
+                                        AlarmsScreen(
+                                            alarms = alarms,
+                                            weekStart = settings.alarms.weekStart,
+                                            nowMinuteMillis = minute,
+                                            suggestion = horizonSuggestion,
+                                            onToggle = { id ->
+                                                val on = alarms.firstOrNull { it.id == id }?.enabled == true
+                                                haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
+                                                vm.toggleAlarm(id)
+                                            },
+                                            onEdit = { alarm ->
+                                                haptics.play(Haptic.Tap)
+                                                openSecondary(SecondaryRoute.EditAlarm(alarm), null)
+                                            },
+                                            onEditWithOrigin = { alarm, origin ->
+                                                haptics.play(Haptic.Tap)
+                                                openSecondary(SecondaryRoute.EditAlarm(alarm), origin)
+                                            },
+                                            onCreateAt = { time ->
+                                                openSecondary(SecondaryRoute.EditAlarm(vm.blankAlarm(time)), null)
+                                            },
+                                            onCreateSuggested = { time, title ->
+                                                openSecondary(
+                                                    SecondaryRoute.EditAlarm(vm.blankAlarm(time = time, label = title)),
+                                                    null,
+                                                )
+                                            },
+                                            onDismissSuggestion = vm::dismissHorizonSuggestion,
+                                            onSkip = vm::skipNext,
+                                            onDismissSnooze = vm::dismissSnooze,
+                                            onDelete = { alarm ->
+                                                haptics.play(Haptic.Delete)
+                                                vm.deleteAlarm(alarm.id)
+                                                scope.launch {
+                                                    val r = snackbar.showSnackbar(
+                                                        message = "Alarm deleted",
+                                                        actionLabel = "Undo",
+                                                        duration = SnackbarDuration.Short,
+                                                    )
+                                                    if (r == SnackbarResult.ActionPerformed) {
+                                                        vm.saveAlarm(alarm, skipNext = alarm.skipping(ZonedDateTime.now()) != null)
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = body,
+                                        )
+                                    }
+
+                                    Tab.WORLD -> {
+                                        val cities by vm.cities.collectAsStateWithLifecycle()
+                                        val now by rememberWallTicker()
+                                        WorldClockScreen(
+                                            cities = cities,
+                                            home = vm.homeZone,
+                                            nowUtcMillis = now,
+                                            offsetMinutes = worldOffsetMinutes,
+                                            onOffsetMinutesChange = { worldOffsetMinutes = it },
+                                            settings = settings.world,
+                                            onRemove = { city ->
+                                                haptics.play(Haptic.Delete)
+                                                vm.removeCity(city.zone)
+                                                scope.launch {
+                                                    val r = snackbar.showSnackbar(
+                                                        message = "Removed ${city.city}",
+                                                        actionLabel = "Undo",
+                                                        duration = SnackbarDuration.Short,
+                                                    )
+                                                    if (r == SnackbarResult.ActionPerformed) vm.addCity(city)
+                                                }
+                                            },
+                                            contentPadding = edgeToEdge,
+                                        )
+                                    }
+
+                                    Tab.TIMERS -> {
+                                        val isTimersVisible = tab == Tab.TIMERS
+                                        val hasRunning = timers.any { it.state == TimerState.RUNNING }
+                                        val now by rememberElapsedTicker(active = hasRunning && isTimersVisible)
+                                        val view = androidx.compose.ui.platform.LocalView.current
+                                        val keepScreenOn = isTimersVisible && app.materialclock.core.shouldKeepScreenOnForTimers(timers, now)
+                                        androidx.compose.runtime.DisposableEffect(view, keepScreenOn) {
+                                            if (keepScreenOn) {
+                                                view.keepScreenOn = true
+                                            }
+                                            onDispose {
+                                                if (keepScreenOn) {
+                                                    view.keepScreenOn = false
+                                                }
                                             }
                                         }
-                                    },
-                                    contentPadding = body,
-                                )
-                            }
-
-                            Tab.WORLD -> {
-                                val cities by vm.cities.collectAsStateWithLifecycle()
-                                val now by rememberWallTicker()
-                                WorldClockScreen(
-                                    cities = cities,
-                                    home = vm.homeZone,
-                                    nowUtcMillis = now,
-                                    offsetMinutes = worldOffsetMinutes,
-                                    onOffsetMinutesChange = { worldOffsetMinutes = it },
-                                    settings = settings.world,
-                                    onRemove = { city ->
-                                        haptics.play(Haptic.Delete)
-                                        vm.removeCity(city.zone)
-                                        scope.launch {
-                                            val r = snackbar.showSnackbar(
-                                                message = "Removed ${city.city}",
-                                                actionLabel = "Undo",
-                                                duration = SnackbarDuration.Short,
-                                            )
-                                            if (r == SnackbarResult.ActionPerformed) vm.addCity(city)
-                                        }
-                                    },
-                                    contentPadding = edgeToEdge,
-                                )
-                            }
-
-                            Tab.TIMERS -> {
-                                val isTimersVisible = tab == Tab.TIMERS
-                                val hasRunning = timers.any { it.state == TimerState.RUNNING }
-                                val now by rememberElapsedTicker(active = hasRunning && isTimersVisible)
-                                val view = androidx.compose.ui.platform.LocalView.current
-                                val keepScreenOn = isTimersVisible && app.materialclock.core.shouldKeepScreenOnForTimers(timers, now)
-                                androidx.compose.runtime.DisposableEffect(view, keepScreenOn) {
-                                    if (keepScreenOn) {
-                                        view.keepScreenOn = true
+                                        TimersScreen(
+                                            timers = timers,
+                                            adding = addingTimer,
+                                            draft = vm.draftDuration,
+                                            suggestions = timerSuggestions,
+                                            showSwipeHint = !gestureHints.timerSwipeSeen,
+                                            nowElapsedMillis = now,
+                                            onDigit = { haptics.play(Haptic.Tap); vm.pressDigit(it) },
+                                            onBackspace = { haptics.play(Haptic.Tap); vm.backspace() },
+                                            onClear = { haptics.play(Haptic.Delete); vm.clearDraft() },
+                                            onWind = vm::windToSeconds,
+                                            onTimerSwiped = vm::markTimerSwipeSeen,
+                                            onForgetSuggestion = vm::forgetTimerSuggestion,
+                                            onStart = {
+                                                if (!vm.draftDuration.isZero) {
+                                                    haptics.play(Haptic.Confirm)
+                                                    addingTimer = false
+                                                    vm.startTimer()
+                                                }
+                                            },
+                                            onCancelAdd = { haptics.play(Haptic.Tap); addingTimer = false },
+                                            onPauseResume = { id ->
+                                                val isRunning = timers.firstOrNull { it.id == id }?.state == TimerState.RUNNING
+                                                haptics.play(if (isRunning) Haptic.ToggleOff else Haptic.ToggleOn)
+                                                vm.pauseOrResumeTimer(id)
+                                            },
+                                            onAddTen = { id -> haptics.play(Haptic.Tap); vm.addTenSeconds(id) },
+                                            onRename = { id, label -> vm.renameTimer(id, label) },
+                                            onCancel = { id -> haptics.play(Haptic.Delete); vm.cancelTimer(id) },
+                                            contentPadding = edgeToEdge,
+                                        )
                                     }
-                                    onDispose {
-                                        if (keepScreenOn) {
-                                            view.keepScreenOn = false
-                                        }
+
+                                    Tab.STOPWATCH -> {
+                                        val now by rememberElapsedTicker(active = sw.running)
+                                        StopwatchScreen(
+                                            stopwatch = sw,
+                                            nowElapsedMillis = now,
+                                            onToggle = {
+                                                haptics.play(if (sw.running) Haptic.ToggleOff else Haptic.ToggleOn)
+                                                vm.toggleStopwatch()
+                                            },
+                                            onLap = { haptics.play(Haptic.Tap); vm.lap() },
+                                            onReset = { haptics.play(Haptic.Delete); vm.resetStopwatch() },
+                                            contentPadding = edgeToEdge,
+                                        )
                                     }
                                 }
-                                TimersScreen(
-                                    timers = timers,
-                                    adding = addingTimer,
-                                    draft = vm.draftDuration,
-                                    suggestions = timerSuggestions,
-                                    showSwipeHint = !gestureHints.timerSwipeSeen,
-                                    nowElapsedMillis = now,
-                                    onDigit = { haptics.play(Haptic.Tap); vm.pressDigit(it) },
-                                    onBackspace = { haptics.play(Haptic.Tap); vm.backspace() },
-                                    onClear = { haptics.play(Haptic.Delete); vm.clearDraft() },
-                                    onWind = vm::windToSeconds,
-                                    onTimerSwiped = vm::markTimerSwipeSeen,
-                                    onForgetSuggestion = vm::forgetTimerSuggestion,
-                                    onStart = {
-                                        if (!vm.draftDuration.isZero) {
-                                            haptics.play(Haptic.Confirm)
-                                            addingTimer = false
-                                            vm.startTimer()
-                                        }
-                                    },
-                                    onCancelAdd = { haptics.play(Haptic.Tap); addingTimer = false },
-                                    onPauseResume = { id ->
-                                        val isRunning = timers.firstOrNull { it.id == id }?.state == TimerState.RUNNING
-                                        haptics.play(if (isRunning) Haptic.ToggleOff else Haptic.ToggleOn)
-                                        vm.pauseOrResumeTimer(id)
-                                    },
-                                    onAddTen = { id -> haptics.play(Haptic.Tap); vm.addTenSeconds(id) },
-                                    onRename = { id, label -> vm.renameTimer(id, label) },
-                                    onCancel = { id -> haptics.play(Haptic.Delete); vm.cancelTimer(id) },
-                                    contentPadding = edgeToEdge,
-                                )
                             }
+                        }
 
-                            Tab.STOPWATCH -> {
-                                val now by rememberElapsedTicker(active = sw.running)
-                                StopwatchScreen(
-                                    stopwatch = sw,
-                                    nowElapsedMillis = now,
-                                    onToggle = {
-                                        haptics.play(if (sw.running) Haptic.ToggleOff else Haptic.ToggleOn)
-                                        vm.toggleStopwatch()
-                                    },
-                                    onLap = { haptics.play(Haptic.Tap); vm.lap() },
-                                    onReset = { haptics.play(Haptic.Delete); vm.resetStopwatch() },
-                                    contentPadding = edgeToEdge,
+                        Header(
+                            title = tab.label,
+                            subtitle = subtitle,
+                            onSettings = {
+                                haptics.play(Haptic.Tap)
+                                openSecondary(
+                                    SecondaryRoute.Settings,
+                                    gearBounds?.let { TransitionOrigin(it, cornerRadius = 24.dp, containerColor = gearContainerColor) },
                                 )
-                            }
+                            },
+                            onSettingsBoundsChanged = { gearBounds = it },
+                            modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
+                        )
+                        // the list blurs right up under the clock; a soft fade keeps the clock readable
+                        val surface = MaterialTheme.colorScheme.surface
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .windowInsetsTopHeight(WindowInsets.statusBars)
+                                .background(Brush.verticalGradient(0f to surface.copy(alpha = 0.75f), 1f to surface.copy(alpha = 0f))),
+                        )
+
+                        val showAdd = tab == Tab.ALARMS || tab == Tab.WORLD || (tab == Tab.TIMERS && timers.isNotEmpty() && !addingTimer)
+                        ClockDock(
+                            destinations = tabs,
+                            selected = tab,
+                            onSelect = { t ->
+                                if (t != Tab.TIMERS) addingTimer = false
+                                scope.launch { pager.animateScrollToPage(tabs.indexOf(t)) }
+                            },
+                            showAdd = showAdd,
+                            addLabel = when (tab) {
+                                Tab.WORLD -> "Add city"
+                                Tab.TIMERS -> "Add timer"
+                                else -> "Add alarm"
+                            },
+                            onAdd = {
+                                haptics.play(Haptic.Tap)
+                                val fabOrigin = addFabBounds?.let {
+                                    TransitionOrigin(it, cornerRadius = 24.dp, containerColor = fabContainerColor)
+                                }
+                                when (tab) {
+                                    Tab.WORLD -> openSecondary(SecondaryRoute.AddCity, fabOrigin)
+                                    Tab.TIMERS -> {
+                                        vm.clearDraft()
+                                        addingTimer = true
+                                    }
+                                    else -> openSecondary(SecondaryRoute.EditAlarm(vm.blankAlarm()), fabOrigin)
+                                }
+                            },
+                            onAddBoundsChanged = { addFabBounds = it },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = DOCK_CLEARANCE),
+                        )
+
+                        SnackbarHost(
+                            snackbar,
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = DOCK_HEIGHT + DOCK_CLEARANCE + 8.dp),
+                        )
+                    }
+                },
+                pageContent = { route ->
+                    when (route) {
+                        is SecondaryRoute.EditAlarm -> {
+                            AlarmEditSheet(
+                                initial = route.draft,
+                                weekStart = settings.alarms.weekStart,
+                                showSwipeHint = !gestureHints.numberSwipeSeen,
+                                onNumberSwiped = vm::markNumberSwipeSeen,
+                                onDismiss = { activeRoute = null },
+                                onSave = { alarm, skip -> vm.saveAlarm(alarm, skip) },
+                                onDelete = if (route.draft.id == 0L) null else ({ id -> vm.deleteAlarm(id) }),
+                            )
+                        }
+
+                        SecondaryRoute.Settings -> {
+                            SettingsSheet(
+                                settings = settings,
+                                onChange = vm::updateSettings,
+                                onDismiss = { activeRoute = null },
+                            )
+                        }
+
+                        SecondaryRoute.AddCity -> {
+                            val cities by vm.cities.collectAsStateWithLifecycle()
+                            val now by rememberWallTicker(60_000L)
+                            AddCitySheet(
+                                existing = cities,
+                                nowUtcMillis = now,
+                                onAdd = vm::addCity,
+                                onDismiss = { activeRoute = null },
+                            )
                         }
                     }
-                }
-
-                Header(
-                    title = tab.label,
-                    subtitle = subtitle,
-                    onSettings = { haptics.play(Haptic.Tap); showSettings = true },
-                    modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
-                )
-                // the list blurs right up under the clock; a soft fade keeps the clock readable
-                val surface = MaterialTheme.colorScheme.surface
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .windowInsetsTopHeight(WindowInsets.statusBars)
-                        .background(Brush.verticalGradient(0f to surface.copy(alpha = 0.75f), 1f to surface.copy(alpha = 0f))),
-                )
-
-                val showAdd = tab == Tab.ALARMS || tab == Tab.WORLD || (tab == Tab.TIMERS && timers.isNotEmpty() && !addingTimer)
-                ClockDock(
-                    destinations = tabs,
-                    selected = tab,
-                    onSelect = { t ->
-                        if (t != Tab.TIMERS) addingTimer = false
-                        scope.launch { pager.animateScrollToPage(tabs.indexOf(t)) }
-                    },
-                    showAdd = showAdd,
-                    addLabel = when (tab) {
-                        Tab.WORLD -> "Add city"
-                        Tab.TIMERS -> "Add timer"
-                        else -> "Add alarm"
-                    },
-                    onAdd = {
-                        haptics.play(Haptic.Tap)
-                        when (tab) {
-                            Tab.WORLD -> addingCity = true
-                            Tab.TIMERS -> {
-                                vm.clearDraft()
-                                addingTimer = true
-                            }
-                            else -> editing = vm.blankAlarm()
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = DOCK_CLEARANCE),
-                )
-
-                SnackbarHost(
-                    snackbar,
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = DOCK_HEIGHT + DOCK_CLEARANCE + 8.dp),
-                )
-            }
-
-            editing?.let { draft ->
-                AlarmEditSheet(
-                    initial = draft,
-                    weekStart = settings.alarms.weekStart,
-                    showSwipeHint = !gestureHints.numberSwipeSeen,
-                    onNumberSwiped = vm::markNumberSwipeSeen,
-                    onDismiss = { editing = null },
-                    onSave = { alarm, skip -> vm.saveAlarm(alarm, skip) },
-                    onDelete = if (draft.id == 0L) null else ({ id -> vm.deleteAlarm(id) }),
-                )
-            }
-
-            if (addingCity) {
-                val cities by vm.cities.collectAsStateWithLifecycle()
-                val now by rememberWallTicker(60_000L)
-                AddCitySheet(
-                    existing = cities,
-                    nowUtcMillis = now,
-                    onAdd = vm::addCity,
-                    onDismiss = { addingCity = false },
-                )
-            }
-
-            if (showSettings) {
-                SettingsSheet(settings, vm::updateSettings) { showSettings = false }
-            }
+                },
+            )
         }
     }
 }
@@ -493,6 +551,7 @@ private fun Header(
     title: String,
     subtitle: String?,
     onSettings: () -> Unit,
+    onSettingsBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val surface = MaterialTheme.colorScheme.surface
@@ -538,7 +597,9 @@ private fun Header(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
                 interactionSource = press,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier
+                    .size(48.dp)
+                    .onGloballyPositioned { coords -> onSettingsBoundsChanged(coords.boundsInRoot()) },
             ) { Icon(Icons.Rounded.Settings, "Settings") }
         }
     }

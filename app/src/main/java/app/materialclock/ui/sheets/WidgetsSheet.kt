@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,10 +30,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -144,14 +143,35 @@ fun WidgetsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface),
     ) {
+        app.materialclock.ui.util.SecondaryPageTopBar(
+            title = "Widgets",
+            onNavigateUp = onDismiss,
+            trailing = {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "${WidgetKind.entries.size} styles",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            },
+        )
         WidgetsSheetContent(
             settings = settings,
             canPin = canPin,
             placedWidgets = placedItems,
+            showHeader = false,
             onConfigure = { item ->
                 haptics.play(Haptic.Tap)
                 WidgetEntryPoints.configureWidget(context, item.kind, item.appWidgetId)
@@ -161,6 +181,7 @@ fun WidgetsSheet(
                 WidgetEntryPoints.requestPin(context, kind, settings)
                 onDismiss()
             },
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -171,6 +192,7 @@ internal fun WidgetsSheetContent(
     canPin: Boolean = true,
     initialCategory: WidgetCategory? = null,
     placedWidgets: List<PlacedWidgetItem> = emptyList(),
+    showHeader: Boolean = true,
     onConfigure: (PlacedWidgetItem) -> Unit = {},
     onPin: (WidgetKind) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -182,36 +204,40 @@ internal fun WidgetsSheetContent(
         else WidgetKind.entries.filter { it.category == selectedCategory }
     }
 
-    SheetColumn(
+    val scroll = rememberScrollState()
+    Column(
         modifier
             .fillMaxWidth()
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
             .navigationBarsPadding()
-            .padding(bottom = 24.dp),
+            .padding(bottom = 28.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                "Widgets",
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-            )
-            Box(
+        if (showHeader) {
+            Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    "${WidgetKind.entries.size} styles",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    "Widgets",
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "${WidgetKind.entries.size} styles",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
             }
         }
 

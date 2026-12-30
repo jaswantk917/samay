@@ -31,23 +31,30 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconToggleButton
@@ -55,7 +62,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -63,7 +69,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,37 +83,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialclock.core.Alarm
+import app.materialclock.core.humanUntil
 import app.materialclock.data.WeekStart
 import app.materialclock.data.order
 import app.materialclock.ui.theme.Numerals
+import app.materialclock.ui.util.SecondaryPageTopBar
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * Add and edit are the same sheet.
+ * Full-screen Material 3 Expressive alarm add/edit secondary page.
  *
- * The only difference is whether Delete is offered, so making them two screens would mean
- * maintaining two copies of a time picker, a day row and a ringtone picker to save one boolean.
  * A new alarm arrives as an [Alarm] with `id == 0`, which the view model reads as "insert".
- *
- * ## It fits, and it does not scroll
- *
- * Everything is on one screen. A form that scrolls is a form where you cannot see what you are
- * about to save, and inside a sheet the scroll also fights the drag gesture that closes it.
- * Fitting cost three things: the dial is scaled (see [Scaled]); the section headers are gone,
- * since a row of weekday letters and a ringtone name do not need to be told what they are; and
- * there is no sheet title, because the sheet *is* the thing you tapped, so naming it is redundant.
- *
- * ## Saving
- *
- * Editing is live. Anything but Cancel commits: the Save button, dragging the sheet down, tapping
- * the scrim. That is how every settings screen on the phone behaves. A modal form that throws
- * away work because you dismissed it the wrong way is a trap. Cancel is the explicit discard, and
- * it is the only one.
+ * Closing with the top-left close button, Cancel, or Predictive Back safely discards without
+ * accidentally enabling an off alarm; Save commits and morphs back into the grid.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AlarmEditSheet(
     initial: Alarm,
@@ -120,15 +112,13 @@ fun AlarmEditSheet(
     onSave: (Alarm, Boolean) -> Unit,
     onDelete: ((Long) -> Unit)?,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
 
     var label by rememberSaveable(initial.id) { mutableStateOf(initial.label) }
     var days by remember(initial.id) { mutableStateOf(initial.days) }
     var vibrate by rememberSaveable(initial.id) { mutableStateOf(initial.vibrate) }
     var soundUri by rememberSaveable(initial.id) { mutableStateOf(initial.soundUri) }
-    var discard by remember(initial.id) { mutableStateOf(false) }
-    var skip by remember(initial.id) { mutableStateOf(initial.skipping(java.time.ZonedDateTime.now()) != null) }
+    var skip by remember(initial.id) { mutableStateOf(initial.skipping(ZonedDateTime.now()) != null) }
 
     val timeState = rememberTimePickerState(
         initialHour = initial.time.hour,
@@ -143,7 +133,6 @@ fun AlarmEditSheet(
         snapshotFlow { timeState.hour to timeState.minute }.drop(1).collect { haptics.play(Haptic.Segment) }
     }
 
-    /** Every exit but Cancel runs this. */
     fun edited() = initial.copy(
         time = LocalTime.of(timeState.hour, timeState.minute),
         label = label.trim(),
@@ -154,7 +143,7 @@ fun AlarmEditSheet(
     )
 
     fun commitAndClose() {
-        if (!discard) onSave(edited(), skip && days.isNotEmpty())
+        onSave(edited(), skip && days.isNotEmpty())
         onDismiss()
     }
 
@@ -174,47 +163,64 @@ fun AlarmEditSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { commitAndClose() }, sheetState = sheetState) {
-        Column(Modifier.padding(bottom = 20.dp)) {
+    val now = ZonedDateTime.now()
+    val previewAlarm = remember(timeState.hour, timeState.minute, days, skip) {
+        val base = initial.copy(
+            time = LocalTime.of(timeState.hour, timeState.minute),
+            days = days,
+            enabled = true,
+            snoozedUntilMillis = null,
+            skippedAtMillis = null,
+        )
+        if (skip && days.isNotEmpty()) base.withSkip(true, now) else base
+    }
+    val countdownSubtitle = remember(previewAlarm) {
+        previewAlarm.nextFire(now)?.let { "Rings in ${humanUntil(now, it)}" }
+    }
 
-            // The field and the dial are composed separately, rather than letting `TimePicker`
-            // draw both.
-            //
-            // Two reasons. `TimePicker` puts a fixed spacer between its display and its dial that
-            // no parameter reaches, and its selector boxes are a hard 96 x 80 dp from
-            // `TimeSelectorContainerWidth`/`Height`, which is the wrong shape entirely once the
-            // digits inside are half again as wide as they are tall. Building the field means the
-            // pills can be sized *by the numerals*, and means there is no gap to remove.
-            //
-            // The dial is still the library's own `ClockFace`, driven by the same `TimePickerState`
-            // through an `AnalogTimePickerState`, so dragging, snapping and the auto-advance from
-            // hour to minute are all unchanged.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        SecondaryPageTopBar(
+            title = if (initial.id == 0L) "New alarm" else "Edit alarm",
+            subtitle = countdownSubtitle,
+            navIcon = Icons.Rounded.Close,
+            navDescription = "Cancel",
+            onNavigateUp = onDismiss,
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 4.dp, bottom = 16.dp),
+        ) {
             WideTimeField(
                 state = timeState,
                 showSwipeHint = showSwipeHint,
                 onNumberSwiped = onNumberSwiped,
             )
 
-            // Small, but not nothing: the field's pills and the dial's pill are the same shape in
-            // the same colour family, and with them touching they read as one container with a
-            // notch in it rather than as a readout above a picker.
             Spacer(Modifier.height(8.dp))
             PillDial(
                 state = timeState,
                 modifier = Modifier.padding(horizontal = EDGE),
-                // Same courtesy the library's dial does: picking an hour moves you on to minutes,
-                // because nobody sets an alarm for exactly o'clock and then stops.
                 onHourPicked = { timeState.selection = TimePickerSelectionMode.Minute },
             )
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             DayToggles(
                 order = weekStart.order(systemFirstDay()),
                 selected = days,
                 onToggle = { d -> days = if (d in days) days - d else days + d },
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
@@ -225,10 +231,6 @@ fun AlarmEditSheet(
             )
 
             Spacer(Modifier.height(10.dp))
-            // Sound and vibrate are one decision (how this alarm gets your attention), so they
-            // are one line. Both sit on the same [EDGE] as the field above; the previous version
-            // used a ListItem for the sound, whose own 16 dp inset put it 8 dp out of line with
-            // everything else on the sheet.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = EDGE),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -261,8 +263,6 @@ fun AlarmEditSheet(
                         style = MaterialTheme.typography.labelLargeEmphasized,
                     )
                 }
-                // State as shape, not only fill: the expressive toggle goes round → squircle when
-                // it is on, so it reads without relying on colour.
                 FilledIconToggleButton(
                     checked = vibrate,
                     onCheckedChange = { haptics.play(if (it) Haptic.ToggleOn else Haptic.ToggleOff); vibrate = it },
@@ -276,9 +276,7 @@ fun AlarmEditSheet(
                 }
             }
 
-            // a repeating alarm can pass over its next ring; the button names which one
             AnimatedVisibility(days.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                val now = java.time.ZonedDateTime.now()
                 val nextRing = edited().copy(skippedAtMillis = null).nextFire(now)
                 ToggleButton(
                     checked = skip,
@@ -293,45 +291,43 @@ fun AlarmEditSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            // Same shape, different colour and width, which is the spec's "do" for a group of
-            // buttons, but the colour now says what each one *does*. An earlier version used
-            // `ButtonGroup`'s `clickableItem`, which renders every item identically and offers no
-            // colour parameter, so Delete and Save looked like the same decision.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = EDGE),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        }
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = EDGE)
+                .padding(top = 8.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (onDelete != null) {
+                FilledTonalButton(
+                    onClick = { haptics.play(Haptic.Delete); onDelete(initial.id); onDismiss() },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.weight(1f).height(ROW_H),
+                ) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete alarm", Modifier.size(20.dp))
+                }
+            }
+            OutlinedButton(
+                onClick = { haptics.play(Haptic.Tap); onDismiss() },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(1.2f).height(ROW_H),
             ) {
-                if (onDelete != null) {
-                    FilledTonalButton(
-                        onClick = { haptics.play(Haptic.Delete); onDelete(initial.id); onDismiss() },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.weight(1f).height(ROW_H),
-                    ) {
-                        Icon(Icons.Outlined.Delete, contentDescription = null, Modifier.size(20.dp))
-                    }
-                }
-                // Outlined, because discarding is a retreat and should not compete for the eye.
-                OutlinedButton(
-                    onClick = { haptics.play(Haptic.Tap); discard = true; onDismiss() },
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier.weight(1.2f).height(ROW_H),
-                ) {
-                    Text("Cancel", style = MaterialTheme.typography.labelLargeEmphasized)
-                }
-                Button(
-                    onClick = { haptics.play(Haptic.Confirm); commitAndClose() },
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier.weight(if (onDelete != null) 1.8f else 2.4f).height(ROW_H),
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Save", style = MaterialTheme.typography.labelLargeEmphasized)
-                }
+                Text("Cancel", style = MaterialTheme.typography.labelLargeEmphasized)
+            }
+            Button(
+                onClick = { haptics.play(Haptic.Confirm); commitAndClose() },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(if (onDelete != null) 1.8f else 2.4f).height(ROW_H),
+            ) {
+                Icon(Icons.Rounded.Check, contentDescription = null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Save", style = MaterialTheme.typography.labelLargeEmphasized)
             }
         }
     }
