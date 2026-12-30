@@ -647,15 +647,17 @@ private fun AlarmTile(
     val meridiemFit = rememberMeridiemFit(meridiem, minutesText, settledCap, weight)
     val timeToDays = (settledCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
 
+    val tileShape = RoundedCornerShape(corner)
     Surface(
         color = container,
-        shape = RoundedCornerShape(corner),
+        shape = tileShape,
         border = if (highlightBorder.alpha > 0.01f) androidx.compose.foundation.BorderStroke(2.dp, highlightBorder) else null,
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(press)
+            .clip(tileShape)
             .combinedClickable(
                 interactionSource = press,
                 indication = LocalIndication.current,

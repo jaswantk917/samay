@@ -402,6 +402,7 @@ fun SecondaryPageTopBar(
     subtitle: String? = null,
     navIcon: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack,
     navDescription: String = "Back",
+    horizontalPadding: Dp = 16.dp,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val haptics = rememberHaptics()
@@ -410,7 +411,7 @@ fun SecondaryPageTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = horizontalPadding, end = horizontalPadding, top = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -445,7 +446,7 @@ fun SecondaryPageTopBar(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.tertiary,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
