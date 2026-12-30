@@ -17,6 +17,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -29,12 +30,12 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -91,8 +92,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.core.content.getSystemService
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -103,7 +106,6 @@ import app.materialclock.ui.theme.ClockFace
 import app.materialclock.ui.theme.ClockTheme
 import app.materialclock.ui.theme.Numerals
 import app.materialclock.ui.util.Haptic
-import app.materialclock.ui.util.pressMorph
 import app.materialclock.ui.util.pressScale
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.stateMorph
@@ -664,22 +666,25 @@ private fun SnoozeMorphPill(
     modifier: Modifier = Modifier,
 ) {
     val press = remember { MutableInteractionSource() }
-    val shape = pressMorph(MaterialShapes.Pill, MaterialShapes.Square, press)
+    val isPressed by press.collectIsPressedAsState()
+    // True stadium pill (39.dp on 78.dp height) that springs into an expressive squircle on press.
+    // Avoids MaterialShapes.Pill polygon stretching on wide rectangular buttons.
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isPressed) 20.dp else 39.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "snoozeCornerMorph",
+    )
+    val shape = RoundedCornerShape(cornerRadius)
     Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = press,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         shape = shape,
         modifier = modifier
             .height(78.dp)
-            .pressScale(press, pressed = 0.95f)
-            .clip(shape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = press,
-                indication = androidx.compose.foundation.LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+            .pressScale(press, pressed = 0.96f),
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
@@ -694,12 +699,16 @@ private fun SnoozeMorphPill(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLargeEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -821,20 +830,29 @@ private fun SlideActionPill(
                 },
         )
 
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleLargeEmphasized,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
+        // Centered cleanly in the free track between the resting knob and trailing chevrons.
+        Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
-        )
+                .fillMaxSize()
+                .padding(start = knobInset + knobSize + 8.dp, end = 64.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleLargeEmphasized.copy(fontSize = 19.sp),
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
+            )
+        }
 
         // Traveling triple-chevron shimmer showing rightward drag affordance.
         Row(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 18.dp)
+                .padding(end = 16.dp)
                 .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
             horizontalArrangement = Arrangement.spacedBy((-12).dp),
             verticalAlignment = Alignment.CenterVertically,

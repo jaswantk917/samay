@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,6 +79,7 @@ fun ClockDock(
     showAdd: Boolean,
     addLabel: String,
     onAdd: () -> Unit,
+    hideAdd: Boolean = false,
     onAddBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -102,6 +104,10 @@ fun ClockDock(
         // In dark mode `PrimaryContainer` resolves to a mid slate: too dark to read as lit, too
         // light to read as glass, and muddy beside the accent-filled tiles it floats over. So the
         // mode picks the set, rather than one set being used for both.
+        //
+        // `weight(1f, fill = false)` ensures the unweighted PlusButton is always measured FIRST at
+        // its full square size (never squished on narrow screens or with Bold Text / large font
+        // scale) while keeping natural wrap-content centering when space permits.
         HorizontalFloatingToolbar(
             expanded = true,
             colors = if (dark) {
@@ -117,11 +123,15 @@ fun ClockDock(
             } else {
                 FloatingToolbarDefaults.vibrantFloatingToolbarColors()
             },
+            contentPadding = PaddingValues(horizontal = 6.dp),
             // The no-FAB overload defaults both elevations to Level0, and a flat vibrant pill over
             // a wall of coral tiles has nothing separating it from what it floats above.
             expandedShadowElevation = 6.dp,
             collapsedShadowElevation = 6.dp,
-            modifier = Modifier.selectableGroup().height(DOCK_HEIGHT),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .selectableGroup()
+                .height(DOCK_HEIGHT),
         ) {
             destinations.forEach { d ->
                 DockItem(tab = d, selected = d == selected, dark = dark, onClick = { onSelect(d) })
@@ -129,6 +139,7 @@ fun ClockDock(
         }
         PlusButton(
             visible = showAdd,
+            hidden = hideAdd,
             label = addLabel,
             onClick = onAdd,
             onBoundsChanged = onAddBoundsChanged,
@@ -184,8 +195,8 @@ private fun DockItem(tab: Tab, selected: Boolean, dark: Boolean, onClick: () -> 
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .defaultMinSize(minWidth = ITEM_HEIGHT)
-            .padding(horizontal = if (selected) 16.dp else 14.dp),
+            .defaultMinSize(minWidth = ITEM_MIN_WIDTH)
+            .padding(horizontal = if (selected) 13.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -203,11 +214,12 @@ private fun DockItem(tab: Tab, selected: Boolean, dark: Boolean, onClick: () -> 
             exit = fadeOut() + shrinkHorizontally(clip = false),
         ) {
             Text(
-                text = tab.label,
+                text = tab.dockLabel,
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = content,
                 maxLines = 1,
-                overflow = TextOverflow.Clip,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -235,6 +247,7 @@ private fun DockItem(tab: Tab, selected: Boolean, dark: Boolean, onClick: () -> 
 @Composable
 private fun PlusButton(
     visible: Boolean,
+    hidden: Boolean,
     label: String,
     onClick: () -> Unit,
     onBoundsChanged: (Rect) -> Unit,
@@ -254,12 +267,16 @@ private fun PlusButton(
                 onClick = onClick,
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                // 32 dp on a 64 dp button is a circle; 22 dp is the resting squircle.
+                // 34 dp on a 68 dp button is a circle; 24 dp is the resting squircle.
                 shape = RoundedCornerShape(lerp(FAB_SIZE / 2, FAB_CORNER, grow)),
                 modifier = Modifier
                     .size(FAB_SIZE)
                     .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
-                    .graphicsLayer { scaleX = grow; scaleY = grow },
+                    .graphicsLayer {
+                        scaleX = grow
+                        scaleY = grow
+                        alpha = if (hidden) 0f else 1f
+                    },
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -282,20 +299,17 @@ private fun PlusButton(
 }
 
 /**
- * Bigger than `FloatingToolbarTokens.ContainerHeight`, which is 64 dp, and deliberately.
- *
- * 64 dp with 8 dp of leading and trailing space leaves 48 dp items at exactly the accessibility
- * *minimum*, which is the floor for a target you can hit, not a comfortable one. A floating pill is
- * also harder to hit than a docked bar: it has no screen edge behind it to catch an overshoot, so a
- * miss lands on the content underneath instead of on the nearest item. Eight more dp puts the items
- * at 56 and buys that margin back.
+ * Slightly taller than `FloatingToolbarTokens.ContainerHeight` (64 dp) so unselected items still
+ * exceed the 48×48 dp touch target floor while fitting comfortably beside the detached FAB even on
+ * compact 360 dp phones with system Bold Text enabled.
  *
  * The FAB matches the pill's height so the two read as one row rather than as two sizes.
  */
-val DOCK_HEIGHT = 72.dp
-private val ITEM_HEIGHT = 56.dp
-private val ICON_SIZE = 25.dp
+val DOCK_HEIGHT = 68.dp
+private val ITEM_HEIGHT = 54.dp
+private val ITEM_MIN_WIDTH = 48.dp
+private val ICON_SIZE = 24.dp
 
 private val FAB_SIZE = DOCK_HEIGHT
 private val FAB_CORNER = 24.dp
-private val FAB_GAP = 10.dp
+private val FAB_GAP = 8.dp

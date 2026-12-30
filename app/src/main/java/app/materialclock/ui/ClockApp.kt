@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -100,11 +102,19 @@ private val DOCK_CLEARANCE = 20.dp
  */
 private val DOCK_RESERVE = DOCK_HEIGHT + DOCK_CLEARANCE + 12.dp
 
-enum class Tab(val label: String, val icon: ImageVector, val key: String) {
-    ALARMS("Alarms", Icons.Outlined.Alarm, Notifications.TAB_ALARMS),
-    WORLD("World Clock", Icons.Outlined.Public, "world"),
-    TIMERS("Timers", Icons.Outlined.HourglassEmpty, Notifications.TAB_TIMERS),
-    STOPWATCH("Stopwatch", Icons.Outlined.Timer, Notifications.TAB_STOPWATCH),
+/** Extra comfortable scroll tail below the final alarm tile so it clears the floating dock easily. */
+private val ALARMS_BOTTOM_TAIL = 32.dp
+
+enum class Tab(
+    val label: String,
+    val dockLabel: String,
+    val icon: ImageVector,
+    val key: String,
+) {
+    ALARMS("Alarms", "Alarms", Icons.Outlined.Alarm, Notifications.TAB_ALARMS),
+    WORLD("World Clock", "World", Icons.Outlined.Public, "world"),
+    TIMERS("Timers", "Timers", Icons.Outlined.HourglassEmpty, Notifications.TAB_TIMERS),
+    STOPWATCH("Stopwatch", "Stopwatch", Icons.Outlined.Timer, Notifications.TAB_STOPWATCH),
 }
 
 private sealed interface SecondaryRoute {
@@ -146,7 +156,9 @@ fun ClockApp(
             val scope = rememberCoroutineScope()
 
             val gearContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            val gearContentColor = MaterialTheme.colorScheme.onSurfaceVariant
             val fabContainerColor = MaterialTheme.colorScheme.tertiaryContainer
+            val fabContentColor = MaterialTheme.colorScheme.onTertiaryContainer
 
             fun openSecondary(route: SecondaryRoute, origin: TransitionOrigin?) {
                 routeOrigin = origin
@@ -278,6 +290,10 @@ fun ClockApp(
                 onDismissRequest = { activeRoute = null },
                 rootContent = { rootModifier, airborneRoute ->
                     val liftedAlarmId = (airborneRoute as? SecondaryRoute.EditAlarm)?.draft?.id?.takeIf { it != 0L }
+                    val liftedSettings = airborneRoute is SecondaryRoute.Settings
+                    val liftedAddFab = (airborneRoute is SecondaryRoute.EditAlarm && airborneRoute.draft.id == 0L && routeOrigin != null) ||
+                        (airborneRoute is SecondaryRoute.AddCity && routeOrigin != null)
+
                     Box(
                         rootModifier
                             .fillMaxSize()
@@ -285,7 +301,12 @@ fun ClockApp(
                     ) {
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         val underDock = navBottom + DOCK_RESERVE
-                        val body = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight, bottom = underDock)
+                        val body = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = headerHeight,
+                            bottom = underDock + ALARMS_BOTTOM_TAIL,
+                        )
                         val edgeToEdge = PaddingValues(top = headerHeight, bottom = underDock)
 
                         var swipeLocked by remember { mutableStateOf(false) }
@@ -446,14 +467,26 @@ fun ClockApp(
                         Header(
                             title = tab.label,
                             subtitle = subtitle,
+                            hideSettings = liftedSettings,
                             onSettings = {
                                 haptics.play(Haptic.Tap)
                                 openSecondary(
                                     SecondaryRoute.Settings,
-                                    gearBounds?.let { TransitionOrigin(it, cornerRadius = 24.dp, containerColor = gearContainerColor) },
+                                    gearBounds?.let {
+                                        TransitionOrigin(
+                                            bounds = it,
+                                            cornerRadius = 24.dp,
+                                            containerColor = gearContainerColor,
+                                            icon = Icons.Rounded.Settings,
+                                            iconTint = gearContentColor,
+                                            iconSize = 24.dp,
+                                        )
+                                    },
                                 )
                             },
-                            onSettingsBoundsChanged = { gearBounds = it },
+                            onSettingsBoundsChanged = { bounds ->
+                                if (activeRoute == null && airborneRoute == null) gearBounds = bounds
+                            },
                             modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                         )
                         // the list blurs right up under the clock; a soft fade keeps the clock readable
@@ -474,6 +507,7 @@ fun ClockApp(
                                 scope.launch { pager.animateScrollToPage(tabs.indexOf(t)) }
                             },
                             showAdd = showAdd,
+                            hideAdd = liftedAddFab,
                             addLabel = when (tab) {
                                 Tab.WORLD -> "Add city"
                                 Tab.TIMERS -> "Add timer"
@@ -482,7 +516,14 @@ fun ClockApp(
                             onAdd = {
                                 haptics.play(Haptic.Tap)
                                 val fabOrigin = addFabBounds?.let {
-                                    TransitionOrigin(it, cornerRadius = 24.dp, containerColor = fabContainerColor)
+                                    TransitionOrigin(
+                                        bounds = it,
+                                        cornerRadius = 24.dp,
+                                        containerColor = fabContainerColor,
+                                        icon = Icons.Rounded.Add,
+                                        iconTint = fabContentColor,
+                                        iconSize = 28.dp,
+                                    )
                                 }
                                 when (tab) {
                                     Tab.WORLD -> openSecondary(SecondaryRoute.AddCity, fabOrigin)
@@ -493,7 +534,9 @@ fun ClockApp(
                                     else -> openSecondary(SecondaryRoute.EditAlarm(vm.blankAlarm()), fabOrigin)
                                 }
                             },
-                            onAddBoundsChanged = { addFabBounds = it },
+                            onAddBoundsChanged = { bounds ->
+                                if (activeRoute == null && airborneRoute == null) addFabBounds = bounds
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
@@ -553,6 +596,7 @@ private fun Header(
     title: String,
     subtitle: String?,
     onSettings: () -> Unit,
+    hideSettings: Boolean = false,
     onSettingsBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -601,7 +645,8 @@ private fun Header(
                 interactionSource = press,
                 modifier = Modifier
                     .size(48.dp)
-                    .onGloballyPositioned { coords -> onSettingsBoundsChanged(coords.boundsInRoot()) },
+                    .onGloballyPositioned { coords -> onSettingsBoundsChanged(coords.boundsInRoot()) }
+                    .graphicsLayer { alpha = if (hideSettings) 0f else 1f },
             ) { Icon(Icons.Rounded.Settings, "Settings") }
         }
     }

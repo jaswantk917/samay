@@ -74,6 +74,9 @@ data class TransitionOrigin(
     val bounds: Rect,
     val cornerRadius: Dp = 24.dp,
     val containerColor: Color? = null,
+    val icon: ImageVector? = null,
+    val iconTint: Color? = null,
+    val iconSize: Dp = 24.dp,
 )
 
 /**
@@ -308,12 +311,17 @@ fun <T : Any> SecondaryPageHost(
 
                 // Uniform scale derived from container width: zero horizontal clipping, zero aspect distortion.
                 val contentScale = (curRect.width / hostW).coerceIn(0.32f, 1f)
-                val contentAlpha = ((p - 0.14f) / 0.40f).coerceIn(0f, 1f)
-                val originTintAlpha = (1f - p * 2.15f).coerceIn(0f, 1f)
+                // Strict two-stage absorption: page dissolves completely by p=0.24, container settles
+                // into 100% solid button fill by p=0.14, and ONLY in the final 0.14 -> 0.0 touchdown
+                // does the origin icon (Settings gear / + FAB) bloom back in before handing off.
+                val contentAlpha = ((p - 0.24f) / 0.34f).coerceIn(0f, 1f)
+                val originTintAlpha = (1f - ((p - 0.14f) / 0.34f)).coerceIn(0f, 1f)
+                val iconPhase = (1f - p / 0.14f).coerceIn(0f, 1f)
                 val isAirborne = p < 0.995f || bp > 0.001f
-                // Subtle surface lift & hairline rim while floating so the rounded card silhouette stays
-                // razor-crisp even against pure #000000 AMOLED black.
-                val rimAlpha = if (!isAirborne) 0f else ((1f - p) * 2.4f).coerceIn(bp * 0.7f, 0.42f)
+                // Subtle surface lift & hairline rim mid-flight (tapered smoothly to 0 at both
+                // p=1 and p=0 so AMOLED cards read crisply in motion with zero touchdown snap).
+                val rimEnvelope = ((1f - p) * 2.4f).coerceIn(0f, 1f) * (p / 0.16f).coerceIn(0f, 1f)
+                val rimAlpha = if (!isAirborne) 0f else maxOf(rimEnvelope * 0.42f, bp * 0.36f)
                 val containerAlpha = if (p <= 0.001f) 0f else 1f
 
                 Box(
@@ -363,13 +371,35 @@ fun <T : Any> SecondaryPageHost(
                         pageContent(current)
                     }
 
-                    // Smooth tonal bridge from the tapped tile/FAB color into the page background.
+                    // Smooth tonal bridge from the tapped tile/FAB/gear color into the page surface.
                     val tint = activeOrigin.containerColor
                     if (tint != null && originTintAlpha > 0.01f) {
                         Box(
                             Modifier
                                 .fillMaxSize()
                                 .background(tint.copy(alpha = originTintAlpha)),
+                        )
+                    }
+
+                    // Origin icon (Settings gear / + FAB): dissolves out on lift and re-emerges ONLY
+                    // after the page has fully absorbed back down into the compact button container.
+                    val originIcon = activeOrigin.icon
+                    if (originIcon != null && iconPhase > 0.01f) {
+                        val iconSizePx = with(density) { activeOrigin.iconSize.toPx() }
+                        val iconScale = lerp(0.62f, 1f, iconPhase)
+                        Icon(
+                            imageVector = originIcon,
+                            contentDescription = null,
+                            tint = activeOrigin.iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(activeOrigin.iconSize)
+                                .graphicsLayer {
+                                    translationX = curRect.center.x - iconSizePx / 2f
+                                    translationY = curRect.center.y - iconSizePx / 2f
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                    alpha = iconPhase
+                                },
                         )
                     }
                 }
