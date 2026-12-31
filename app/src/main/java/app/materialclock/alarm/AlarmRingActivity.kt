@@ -437,7 +437,7 @@ private fun RingingScreen(
     val displayHour = if (use24h) localTime.hour else ((localTime.hour % 12).takeIf { it != 0 } ?: 12)
     val meridiem = if (use24h) null else if (localTime.hour < 12) "AM" else "PM"
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -447,207 +447,303 @@ private fun RingingScreen(
             }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        // Optional safe preview indicator + close button when launched from Settings > Preview alarm screen.
-        if (isPreview) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    shape = CircleShape,
-                ) {
-                    Text(
-                        text = "Interactive preview",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    )
-                }
-                FilledTonalIconButton(
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        onFinished()
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+        val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val defaultSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
+        @Composable
+        fun HaloAndTime(haloSizeDp: androidx.compose.ui.unit.Dp, numeralCapDp: androidx.compose.ui.unit.Dp) {
+            Box(contentAlignment = Alignment.Center) {
+                val liveBreathe = lerp(breathe, 0.90f, dragProgress)
+                val haloScale = lerp(0.72f, 1f, enterHalo.value) * (if (outcome == null) liveBreathe else settledHaloScale)
+                Box(
+                    modifier = Modifier
+                        .size(haloSizeDp)
+                        .graphicsLayer {
+                            rotationZ = if (outcome == null) rotation else 0f
+                            scaleX = haloScale
+                            scaleY = haloScale
+                            alpha = enterHalo.value
+                        }
+                        .clip(
+                            when {
+                                outcome != null -> MaterialShapes.Cookie9Sided.toShape()
+                                isTimer -> MaterialShapes.Cookie12Sided.toShape()
+                                else -> MaterialShapes.SoftBurst.toShape()
+                            }
+                        )
+                        .background(haloColor),
+                )
+
+                AnimatedContent(
+                    targetState = outcome,
+                    transitionSpec = {
+                        (fadeIn(fastEffectsSpec) +
+                            scaleIn(defaultSpatialSpec, initialScale = 0.84f)) togetherWith
+                            (fadeOut(fastEffectsSpec) +
+                                scaleOut(fastSpatialSpec, targetScale = 0.9f))
                     },
-                    shapes = IconButtonDefaults.shapes(
-                        shape = CircleShape,
-                        pressedShape = RoundedCornerShape(14.dp),
-                    ),
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                    label = "ringCenterState",
+                ) { resolved ->
+                    if (resolved == null) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.graphicsLayer {
+                                val e = enterHalo.value
+                                alpha = e * (1f - dragProgress * 0.34f)
+                                val s = lerp(0.92f, 1f, e) * lerp(1f, 0.94f, dragProgress)
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - e) * with(density) { 20.dp.toPx() }
+                            },
+                        ) {
+                            Numerals(
+                                text = if (isTimer) "00:00" else "%02d:%02d".format(displayHour, localTime.minute),
+                                capHeight = numeralCapDp,
+                                color = MaterialTheme.colorScheme.primary,
+                                width = if (isTimer) ClockFace.TIMER_WIDTH else ClockFace.CONDENSED,
+                                weight = if (isTimer) ClockFace.TIMER_WEIGHT else ClockFace.WEIGHT_ON,
+                                tracking = if (isTimer) 0f else ClockFace.CONDENSED_TRACKING,
+                                slashedZero = isTimer,
+                            )
+                            if (!isTimer && meridiem != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = meridiem,
+                                    style = MaterialTheme.typography.titleLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        val icon = when (resolved) {
+                            RingOutcome.Dismissed -> Icons.Rounded.Check
+                            is RingOutcome.Snoozed -> Icons.Rounded.Snooze
+                            RingOutcome.PlusOne -> Icons.Rounded.Check
+                        }
+                        val headline = when (resolved) {
+                            RingOutcome.Dismissed -> if (isTimer) "Timer stopped" else "Alarm dismissed"
+                            is RingOutcome.Snoozed -> "Snoozed"
+                            RingOutcome.PlusOne -> "+1 min added"
+                        }
+                        val subline = when (resolved) {
+                            is RingOutcome.Snoozed -> "Rings again at ${resolved.untilLabel}"
+                            else -> null
+                        }
+                        val tint = when (resolved) {
+                            RingOutcome.Dismissed -> MaterialTheme.colorScheme.onTertiaryContainer
+                            is RingOutcome.Snoozed, RingOutcome.PlusOne -> MaterialTheme.colorScheme.onPrimaryContainer
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(52.dp),
+                            )
+                            Text(
+                                text = headline,
+                                style = MaterialTheme.typography.headlineSmallEmphasized,
+                                color = tint,
+                            )
+                            if (subline != null) {
+                                Text(
+                                    text = subline,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tint.copy(alpha = 0.85f),
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-        } else {
-            Spacer(Modifier.height(16.dp))
         }
 
-        Text(
-            text = label.ifBlank { if (isTimer) "Timer" else "Alarm" },
-            style = MaterialTheme.typography.headlineMediumEmphasized,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.graphicsLayer {
-                val e = enterHalo.value
-                alpha = e * (1f - dragProgress * 0.35f) * controlsAlpha
-                translationY = (1f - e) * with(density) { 14.dp.toPx() }
-            },
-        )
-        if (isTimer) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Time's up",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.alpha(controlsAlpha),
-            )
-        }
-
-        Box(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Live 1:1 coupling: sliding the dismiss pill calms & scales the halo cleanly with your thumb.
-            val liveBreathe = lerp(breathe, 0.90f, dragProgress)
-            val haloScale = lerp(0.72f, 1f, enterHalo.value) * (if (outcome == null) liveBreathe else settledHaloScale)
-            Box(
-                modifier = Modifier
-                    .size(296.dp)
+        @Composable
+        fun ActionControls(modifier: Modifier = Modifier) {
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
                     .graphicsLayer {
-                        rotationZ = if (outcome == null) rotation else 0f
-                        scaleX = haloScale
-                        scaleY = haloScale
-                        alpha = enterHalo.value
-                    }
-                    .clip(
-                        when {
-                            outcome != null -> MaterialShapes.Cookie9Sided.toShape()
-                            isTimer -> MaterialShapes.Cookie12Sided.toShape()
-                            else -> MaterialShapes.SoftBurst.toShape()
-                        }
-                    )
-                    .background(haloColor),
-            )
-
-            val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            val defaultSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-            val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-            AnimatedContent(
-                targetState = outcome,
-                transitionSpec = {
-                    (fadeIn(fastEffectsSpec) +
-                        scaleIn(defaultSpatialSpec, initialScale = 0.84f)) togetherWith
-                        (fadeOut(fastEffectsSpec) +
-                            scaleOut(fastSpatialSpec, targetScale = 0.9f))
-                },
-                label = "ringCenterState",
-            ) { resolved ->
-                if (resolved == null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.graphicsLayer {
-                            val e = enterHalo.value
-                            alpha = e * (1f - dragProgress * 0.34f)
-                            val s = lerp(0.92f, 1f, e) * lerp(1f, 0.94f, dragProgress)
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - e) * with(density) { 20.dp.toPx() }
-                        },
-                    ) {
-                        Numerals(
-                            text = if (isTimer) "00:00" else "%02d:%02d".format(displayHour, localTime.minute),
-                            capHeight = if (isTimer) 104.dp else 132.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            width = if (isTimer) ClockFace.TIMER_WIDTH else ClockFace.CONDENSED,
-                            weight = if (isTimer) ClockFace.TIMER_WEIGHT else ClockFace.WEIGHT_ON,
-                            tracking = if (isTimer) 0f else ClockFace.CONDENSED_TRACKING,
-                            slashedZero = isTimer,
-                        )
-                        if (!isTimer && meridiem != null) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = meridiem,
-                                style = MaterialTheme.typography.titleLargeEmphasized,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    val icon = when (resolved) {
-                        RingOutcome.Dismissed -> Icons.Rounded.Check
-                        is RingOutcome.Snoozed -> Icons.Rounded.Snooze
-                        RingOutcome.PlusOne -> Icons.Rounded.Check
-                    }
-                    val headline = when (resolved) {
-                        RingOutcome.Dismissed -> if (isTimer) "Timer stopped" else "Alarm dismissed"
-                        is RingOutcome.Snoozed -> "Snoozed"
-                        RingOutcome.PlusOne -> "+1 min added"
-                    }
-                    val subline = when (resolved) {
-                        is RingOutcome.Snoozed -> "Rings again at ${resolved.untilLabel}"
-                        else -> null
-                    }
-                    val tint = when (resolved) {
-                        RingOutcome.Dismissed -> MaterialTheme.colorScheme.onTertiaryContainer
-                        is RingOutcome.Snoozed, RingOutcome.PlusOne -> MaterialTheme.colorScheme.onPrimaryContainer
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(56.dp),
-                        )
-                        Text(
-                            text = headline,
-                            style = MaterialTheme.typography.headlineSmallEmphasized,
-                            color = tint,
-                        )
-                        if (subline != null) {
-                            Text(
-                                text = subline,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tint.copy(alpha = 0.85f),
-                            )
-                        }
-                    }
-                }
+                        val e = enterControls.value
+                        alpha = e * controlsAlpha
+                        translationY = ((1f - e) * 28f + controlsShiftDp) * density.density
+                    },
+            ) {
+                SlideActionPill(
+                    text = if (isTimer) "Slide to stop" else "Slide to dismiss",
+                    accessibilityLabel = if (isTimer) "Stop timer" else "Dismiss alarm",
+                    icon = if (isTimer) Icons.Rounded.TimerOff else Icons.Rounded.AlarmOff,
+                    onProgressChange = { dragProgress = it },
+                    onCommit = { commitDismiss() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                SnoozeMorphPill(
+                    title = if (isTimer) "+1 min" else "Snooze $snoozeMinutes min",
+                    subtitle = if (isTimer) null else "Until $snoozeUntilLabel",
+                    icon = if (isTimer) null else Icons.Rounded.Snooze,
+                    enabled = outcome == null,
+                    onClick = { commitSecondary() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    val e = enterControls.value
-                    alpha = e * controlsAlpha
-                    translationY = ((1f - e) * 28f + controlsShiftDp) * density.density
-                },
-        ) {
-            SlideActionPill(
-                text = if (isTimer) "Slide to stop" else "Slide to dismiss",
-                accessibilityLabel = if (isTimer) "Stop timer" else "Dismiss alarm",
-                icon = if (isTimer) Icons.Rounded.TimerOff else Icons.Rounded.AlarmOff,
-                onProgressChange = { dragProgress = it },
-                onCommit = { commitDismiss() },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(14.dp))
-            SnoozeMorphPill(
-                title = if (isTimer) "+1 min" else "Snooze $snoozeMinutes min",
-                subtitle = if (isTimer) null else "Until $snoozeUntilLabel",
-                icon = if (isTimer) null else Icons.Rounded.Snooze,
-                enabled = outcome == null,
-                onClick = { commitSecondary() },
-                modifier = Modifier.fillMaxWidth(),
-            )
+        if (isLandscape) {
+            val haloSize = minOf(maxHeight - 88.dp, 224.dp).coerceAtLeast(156.dp)
+            Column(Modifier.fillMaxSize()) {
+                if (isPreview) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = "Interactive preview",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                        FilledTonalIconButton(
+                            onClick = {
+                                haptics.play(Haptic.Tap)
+                                onFinished()
+                            },
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(14.dp),
+                            ),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(0.46f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        HaloAndTime(
+                            haloSizeDp = haloSize,
+                            numeralCapDp = if (isTimer) 76.dp else 94.dp,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(0.54f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = label.ifBlank { if (isTimer) "Timer" else "Alarm" },
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.graphicsLayer {
+                                val e = enterHalo.value
+                                alpha = e * (1f - dragProgress * 0.35f) * controlsAlpha
+                            },
+                        )
+                        if (isTimer) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Time's up",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.alpha(controlsAlpha),
+                            )
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        ActionControls()
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (isPreview) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = "Interactive preview",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                        FilledTonalIconButton(
+                            onClick = {
+                                haptics.play(Haptic.Tap)
+                                onFinished()
+                            },
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(14.dp),
+                            ),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                Text(
+                    text = label.ifBlank { if (isTimer) "Timer" else "Alarm" },
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer {
+                        val e = enterHalo.value
+                        alpha = e * (1f - dragProgress * 0.35f) * controlsAlpha
+                        translationY = (1f - e) * with(density) { 14.dp.toPx() }
+                    },
+                )
+                if (isTimer) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Time's up",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.alpha(controlsAlpha),
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    HaloAndTime(
+                        haloSizeDp = 296.dp,
+                        numeralCapDp = if (isTimer) 104.dp else 132.dp,
+                    )
+                }
+
+                ActionControls()
+            }
         }
     }
 }

@@ -247,62 +247,144 @@ fun AlarmsScreen(
     }
     var highlightedId by remember { mutableStateOf<Long?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val rowWidth = (
-            maxWidth -
-                contentPadding.calculateLeftPadding(layoutDirection) -
-                contentPadding.calculateRightPadding(layoutDirection)
-            ).coerceAtLeast(1.dp)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(GRID_GAP),
-        ) {
-            if (snoozedAlarms.isNotEmpty()) {
-                items(snoozedAlarms, key = { "snooze-${it.id}" }) { snoozed ->
-                    SnoozedAlarmBanner(
-                        alarm = snoozed,
-                        onDismiss = { onDismissSnooze(snoozed.id) },
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+
+        if (isLandscape) {
+            val startPad = contentPadding.calculateLeftPadding(layoutDirection)
+            val endPad = contentPadding.calculateRightPadding(layoutDirection)
+            val topPad = contentPadding.calculateTopPadding()
+            val bottomPad = contentPadding.calculateBottomPadding()
+            val paneGap = 16.dp
+            val innerWidth = (maxWidth - startPad - endPad - paneGap).coerceAtLeast(1.dp)
+            val rightPaneWidth = (innerWidth * 0.56f).coerceAtLeast(1.dp)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = startPad, end = endPad),
+                horizontalArrangement = Arrangement.spacedBy(paneGap),
+            ) {
+                LazyColumn(
+                    modifier = Modifier.weight(0.44f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+                ) {
+                    if (snoozedAlarms.isNotEmpty()) {
+                        items(snoozedAlarms, key = { "snooze-${it.id}" }) { snoozed ->
+                            SnoozedAlarmBanner(
+                                alarm = snoozed,
+                                onDismiss = { onDismissSnooze(snoozed.id) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                    item(key = "horizon") {
+                        AlarmHorizon(
+                            alarms = alarms,
+                            now = now,
+                            suggestion = suggestion,
+                            onEditAlarm = { openEdit(it, null) },
+                            onCreateAt = onCreateAt,
+                            onCreateSuggested = onCreateSuggested,
+                            onSkipAlarm = { id -> onSkip(id, true) },
+                            onDismissSuggestion = onDismissSuggestion,
+                            onHighlightChange = { highlightedId = it },
+                            compactHeight = true,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(0.56f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+                ) {
+                    items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
+                        TileRow(
+                            row = row,
+                            now = now,
+                            rowWidth = rightPaneWidth,
+                            fitMetrics = fitMetrics,
+                            noteLineHeight = noteLineHeight,
+                            modifier = Modifier.animateItem(),
+                        ) { alarm, wide, targetWidth ->
+                            AlarmTile(
+                                alarm = alarm,
+                                order = order,
+                                now = now,
+                                targetWidth = targetWidth,
+                                fitMetrics = fitMetrics,
+                                highlighted = highlightedId == alarm.id,
+                                lifted = hiddenAlarmId == alarm.id,
+                                onToggle = { onToggle(alarm.id) },
+                                onEdit = { origin -> openEdit(alarm, origin) },
+                                onDelete = { onDelete(alarm) },
+                                onSkip = { skip -> onSkip(alarm.id, skip) },
+                                wide = wide,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val rowWidth = (
+                maxWidth -
+                    contentPadding.calculateLeftPadding(layoutDirection) -
+                    contentPadding.calculateRightPadding(layoutDirection)
+                ).coerceAtLeast(1.dp)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+            ) {
+                if (snoozedAlarms.isNotEmpty()) {
+                    items(snoozedAlarms, key = { "snooze-${it.id}" }) { snoozed ->
+                        SnoozedAlarmBanner(
+                            alarm = snoozed,
+                            onDismiss = { onDismissSnooze(snoozed.id) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                item(key = "horizon") {
+                    AlarmHorizon(
+                        alarms = alarms,
+                        now = now,
+                        suggestion = suggestion,
+                        onEditAlarm = { openEdit(it, null) },
+                        onCreateAt = onCreateAt,
+                        onCreateSuggested = onCreateSuggested,
+                        onSkipAlarm = { id -> onSkip(id, true) },
+                        onDismissSuggestion = onDismissSuggestion,
+                        onHighlightChange = { highlightedId = it },
                         modifier = Modifier.animateItem(),
                     )
                 }
-            }
-            item(key = "horizon") {
-                AlarmHorizon(
-                    alarms = alarms,
-                    now = now,
-                    suggestion = suggestion,
-                    onEditAlarm = { openEdit(it, null) },
-                    onCreateAt = onCreateAt,
-                    onCreateSuggested = onCreateSuggested,
-                    onSkipAlarm = { id -> onSkip(id, true) },
-                    onDismissSuggestion = onDismissSuggestion,
-                    onHighlightChange = { highlightedId = it },
-                    modifier = Modifier.animateItem(),
-                )
-            }
-            items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
-                TileRow(
-                    row = row,
-                    now = now,
-                    rowWidth = rowWidth,
-                    fitMetrics = fitMetrics,
-                    noteLineHeight = noteLineHeight,
-                    modifier = Modifier.animateItem(),
-                ) { alarm, wide, targetWidth ->
-                    AlarmTile(
-                        alarm = alarm,
-                        order = order,
+                items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
+                    TileRow(
+                        row = row,
                         now = now,
-                        targetWidth = targetWidth,
+                        rowWidth = rowWidth,
                         fitMetrics = fitMetrics,
-                        highlighted = highlightedId == alarm.id,
-                        lifted = hiddenAlarmId == alarm.id,
-                        onToggle = { onToggle(alarm.id) },
-                        onEdit = { origin -> openEdit(alarm, origin) },
-                        onDelete = { onDelete(alarm) },
-                        onSkip = { skip -> onSkip(alarm.id, skip) },
-                        wide = wide,
-                    )
+                        noteLineHeight = noteLineHeight,
+                        modifier = Modifier.animateItem(),
+                    ) { alarm, wide, targetWidth ->
+                        AlarmTile(
+                            alarm = alarm,
+                            order = order,
+                            now = now,
+                            targetWidth = targetWidth,
+                            fitMetrics = fitMetrics,
+                            highlighted = highlightedId == alarm.id,
+                            lifted = hiddenAlarmId == alarm.id,
+                            onToggle = { onToggle(alarm.id) },
+                            onEdit = { origin -> openEdit(alarm, origin) },
+                            onDelete = { onDelete(alarm) },
+                            onSkip = { skip -> onSkip(alarm.id, skip) },
+                            wide = wide,
+                        )
+                    }
                 }
             }
         }

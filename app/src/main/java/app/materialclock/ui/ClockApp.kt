@@ -13,16 +13,23 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -175,11 +182,25 @@ fun ClockApp(
             val tabs = Tab.entries.filter { it != Tab.WORLD || settings.world.enabled }
             val currentTabs by rememberUpdatedState(tabs)
             val pager = rememberPagerState(initialPage = tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size }
+            // Suppress intermediate pager.currentPage hops when tapping a distant dock tab so the
+            // floating dock glides directly to the tapped destination in one clean motion.
+            var programmaticTarget by remember { mutableStateOf<Int?>(null) }
             LaunchedEffect(pager) {
-                snapshotFlow { pager.currentPage }.collect { tab = currentTabs.getOrElse(it) { Tab.ALARMS } }
+                snapshotFlow { pager.currentPage }.collect { page ->
+                    val target = programmaticTarget
+                    if (target == null || target == page) {
+                        programmaticTarget = null
+                        tab = currentTabs.getOrElse(page) { Tab.ALARMS }
+                    }
+                }
             }
             LaunchedEffect(pager) {
-                snapshotFlow { pager.currentPage }.drop(1).collect { haptics.play(Haptic.Segment) }
+                snapshotFlow { pager.currentPage }.drop(1).collect { page ->
+                    val target = programmaticTarget
+                    if (target == null || target == page) {
+                        haptics.play(Haptic.Segment)
+                    }
+                }
             }
             // hiding World Clock shifts the pages; stay on the same tab, or fall back to Alarms
             LaunchedEffect(tabs) { pager.scrollToPage(tabs.indexOf(tab).coerceAtLeast(0)) }
@@ -294,20 +315,32 @@ fun ClockApp(
                     val liftedAddFab = (airborneRoute is SecondaryRoute.EditAlarm && airborneRoute.draft.id == 0L && routeOrigin != null) ||
                         (airborneRoute is SecondaryRoute.AddCity && routeOrigin != null)
 
-                    Box(
+                    BoxWithConstraints(
                         rootModifier
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.surface),
                     ) {
+                        val isCompactLandscape = maxWidth > maxHeight && maxHeight < 520.dp
+                        val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
+                        val cutoutPads = WindowInsets.displayCutout.asPaddingValues()
+                        val cutoutStart = cutoutPads.calculateStartPadding(layoutDir)
+                        val cutoutEnd = cutoutPads.calculateEndPadding(layoutDir)
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        val underDock = navBottom + DOCK_RESERVE
+                        val activeDockHeight = if (isCompactLandscape) DOCK_HEIGHT_COMPACT else DOCK_HEIGHT
+                        val activeDockClearance = if (isCompactLandscape) 8.dp else DOCK_CLEARANCE
+                        val underDock = navBottom + activeDockHeight + activeDockClearance + 10.dp
                         val body = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
+                            start = 16.dp + cutoutStart,
+                            end = 16.dp + cutoutEnd,
                             top = headerHeight,
-                            bottom = underDock + ALARMS_BOTTOM_TAIL,
+                            bottom = underDock + if (isCompactLandscape) 12.dp else ALARMS_BOTTOM_TAIL,
                         )
-                        val edgeToEdge = PaddingValues(top = headerHeight, bottom = underDock)
+                        val edgeToEdge = PaddingValues(
+                            start = cutoutStart,
+                            end = cutoutEnd,
+                            top = headerHeight,
+                            bottom = underDock,
+                        )
 
                         var swipeLocked by remember { mutableStateOf(false) }
                         val lockSwipes = remember { { locked: Boolean -> swipeLocked = locked } }
@@ -316,7 +349,7 @@ fun ClockApp(
                             userScrollEnabled = !swipeLocked && activeRoute == null,
                             modifier = Modifier.fillMaxSize().edgeBlur(
                                 top = headerHeight,
-                                bottom = navBottom + DOCK_HEIGHT + DOCK_CLEARANCE,
+                                bottom = navBottom + activeDockHeight + activeDockClearance,
                             ),
                         ) { page ->
                             CompositionLocalProvider(LocalSwipeLock provides lockSwipes) {
@@ -468,6 +501,7 @@ fun ClockApp(
                             title = tab.label,
                             subtitle = subtitle,
                             hideSettings = liftedSettings,
+                            compact = isCompactLandscape,
                             onSettings = {
                                 haptics.play(Haptic.Tap)
                                 openSecondary(
@@ -504,10 +538,23 @@ fun ClockApp(
                             selected = tab,
                             onSelect = { t ->
                                 if (t != Tab.TIMERS) addingTimer = false
-                                scope.launch { pager.animateScrollToPage(tabs.indexOf(t)) }
+                                val targetIdx = tabs.indexOf(t)
+                                if (targetIdx >= 0 && t != tab) {
+                                    tab = t
+                                    programmaticTarget = targetIdx
+                                    haptics.play(Haptic.Segment)
+                                    scope.launch {
+                                        try {
+                                            pager.animateScrollToPage(targetIdx)
+                                        } finally {
+                                            if (programmaticTarget == targetIdx) programmaticTarget = null
+                                        }
+                                    }
+                                }
                             },
                             showAdd = showAdd,
                             hideAdd = liftedAddFab,
+                            compact = isCompactLandscape,
                             addLabel = when (tab) {
                                 Tab.WORLD -> "Add city"
                                 Tab.TIMERS -> "Add timer"
@@ -540,7 +587,7 @@ fun ClockApp(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = DOCK_CLEARANCE),
+                                .padding(bottom = activeDockClearance),
                         )
 
                         SnackbarHost(
@@ -548,7 +595,7 @@ fun ClockApp(
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = DOCK_HEIGHT + DOCK_CLEARANCE + 8.dp),
+                                .padding(bottom = activeDockHeight + activeDockClearance + 8.dp),
                         )
                     }
                 },
@@ -597,6 +644,7 @@ private fun Header(
     subtitle: String?,
     onSettings: () -> Unit,
     hideSettings: Boolean = false,
+    compact: Boolean = false,
     onSettingsBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -606,28 +654,60 @@ private fun Header(
             .fillMaxWidth()
             .background(Brush.verticalGradient(0f to surface.copy(alpha = 0.8f), 0.65f to surface.copy(alpha = 0.6f), 1f to surface.copy(alpha = 0f)))
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(bottom = 10.dp),
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .padding(bottom = if (compact) 4.dp else 10.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+                .padding(
+                    start = if (compact) 20.dp else 24.dp,
+                    end = 12.dp,
+                    top = if (compact) 4.dp else 8.dp,
+                    bottom = if (compact) 2.dp else 6.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                AnimatedContent(title, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "title") {
-                    Text(it, style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.onSurface)
+            if (compact) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AnimatedContent(title, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "title") {
+                        Text(it, style = MaterialTheme.typography.headlineMediumEmphasized, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    AnimatedVisibility(subtitle != null) {
+                        AnimatedContent(
+                            subtitle.orEmpty(),
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "subtitle",
+                        ) {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
-                AnimatedVisibility(subtitle != null) {
-                    AnimatedContent(
-                        subtitle.orEmpty(),
-                        transitionSpec = {
-                            (slideInVertically { it / 2 } + fadeIn()) togetherWith
-                                (slideOutVertically { -it / 2 } + fadeOut())
-                        },
-                        label = "subtitle",
-                    ) {
-                        Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Column(Modifier.weight(1f)) {
+                    AnimatedContent(title, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "title") {
+                        Text(it, style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    AnimatedVisibility(subtitle != null) {
+                        AnimatedContent(
+                            subtitle.orEmpty(),
+                            transitionSpec = {
+                                (slideInVertically { it / 2 } + fadeIn()) togetherWith
+                                    (slideOutVertically { -it / 2 } + fadeOut())
+                            },
+                            label = "subtitle",
+                        ) {
+                            Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -644,7 +724,7 @@ private fun Header(
                 ),
                 interactionSource = press,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(if (compact) 42.dp else 48.dp)
                     .onGloballyPositioned { coords -> onSettingsBoundsChanged(coords.boundsInRoot()) }
                     .graphicsLayer { alpha = if (hideSettings) 0f else 1f },
             ) { Icon(Icons.Rounded.Settings, "Settings") }

@@ -233,6 +233,7 @@ fun AlarmHorizon(
     onSkipAlarm: (Long) -> Unit = {},
     onDismissSuggestion: (String) -> Unit = {},
     onHighlightChange: (Long?) -> Unit = {},
+    compactHeight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -521,7 +522,7 @@ fun AlarmHorizon(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(if (compactHeight) 2.dp else 6.dp))
 
             HorizonCanvas(
                 now = now,
@@ -547,6 +548,7 @@ fun AlarmHorizon(
                 tertiaryContainer = tertiaryContainer,
                 onTertiaryContainer = onTertiaryContainer,
                 outlineVariant = outlineVariant,
+                canvasHeight = if (compactHeight) 102.dp else 132.dp,
                 onTapPin = { pin ->
                     haptics.play(Haptic.Threshold)
                     dragging = false
@@ -739,6 +741,7 @@ private fun HorizonCanvas(
     tertiaryContainer: Color,
     onTertiaryContainer: Color,
     outlineVariant: Color,
+    canvasHeight: androidx.compose.ui.unit.Dp = 132.dp,
     onTapPin: (HorizonPin) -> Unit,
     onScrub: (minutes: Int, dragging: Boolean) -> Unit,
     onDragFinish: () -> Unit,
@@ -760,7 +763,7 @@ private fun HorizonCanvas(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(132.dp)
+            .height(canvasHeight)
             .holdsTabSwipes()
             .pointerInput(nowHourFloat) {
                 val padPx = HORIZON_PAD_H.toPx()
