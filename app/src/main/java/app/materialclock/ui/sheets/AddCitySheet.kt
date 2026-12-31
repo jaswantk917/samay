@@ -1,25 +1,24 @@
 package app.materialclock.ui.sheets
 
-import app.materialclock.ui.util.rememberHaptics
-import app.materialclock.ui.util.Haptic
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,11 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.materialclock.core.WorldCity
+import app.materialclock.ui.util.Haptic
+import app.materialclock.ui.util.SecondaryPageTopBar
+import app.materialclock.ui.util.rememberHaptics
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -49,7 +50,6 @@ import java.util.Locale
  * Zones are filtered to those with a region prefix, which drops the legacy aliases (`EST`, `GMT+3`,
  * `US/Pacific`) that would otherwise triple the list with duplicates of entries already in it.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AddCitySheet(
     existing: List<WorldCity>,
@@ -74,46 +74,48 @@ fun AddCitySheet(
             .take(200)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
-        // Fixed rather than capped: this sheet is a search field over six hundred rows, so it
-        // wants to be as tall as it is allowed to be every time, not to grow as you type.
-        Column(Modifier.height(LocalConfiguration.current.screenHeightDp.dp * SHEET_MAX_FRACTION)) {
-            SheetTitle("Add a city")
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                placeholder = { Text("Search cities or countries") },
-                // Fully rounded. The default text-field shape is the small extra-small corner,
-                // which next to a pill-shaped sheet and pill-shaped rows looks like a leftover.
-                shape = CircleShape,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            )
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
-                items(results, key = { it.zone.id }) { city ->
-                    ListItem(
-                        headlineContent = { Text(city.city) },
-                        supportingContent = { Text(city.region) },
-                        trailingContent = {
-                            Text(
-                                localTime(city.zone, nowUtcMillis),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable {
-                            haptics.play(Haptic.Confirm)
-                            onAdd(city)
-                            onDismiss()
-                        },
-                    )
-                }
+        SecondaryPageTopBar(
+            title = "Add a city",
+            onNavigateUp = onDismiss,
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            placeholder = { Text("Search cities or countries") },
+            shape = CircleShape,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
+            items(results, key = { it.zone.id }) { city ->
+                ListItem(
+                    headlineContent = { Text(city.city) },
+                    supportingContent = { Text(city.region) },
+                    trailingContent = {
+                        Text(
+                            localTime(city.zone, nowUtcMillis),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable {
+                        haptics.play(Haptic.Confirm)
+                        onAdd(city)
+                        onDismiss()
+                    },
+                )
             }
         }
     }

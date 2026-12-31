@@ -198,6 +198,28 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
         ClockSurfaces.onAlarmsChanged(ctx)
     }
 
+    /**
+     * Cancels a pending snooze early: one-shot alarms turn off, while repeating alarms stay armed
+     * for their next regular occurrence.
+     */
+    fun dismissSnooze(id: Long) = viewModelScope.launch {
+        val next = store.alarmsNow().map { a ->
+            if (a.id == id) {
+                a.copy(
+                    snoozedUntilMillis = null,
+                    enabled = a.days.isNotEmpty(),
+                )
+            } else {
+                a
+            }
+        }
+        store.putAlarms(next)
+        next.firstOrNull { it.id == id }?.let { updated ->
+            if (updated.enabled) AlarmScheduler.schedule(ctx, updated) else AlarmScheduler.cancel(ctx, id)
+        }
+        ClockSurfaces.onAlarmsChanged(ctx)
+    }
+
     fun deleteAlarm(id: Long) = viewModelScope.launch {
         AlarmScheduler.cancel(ctx, id)
         store.putAlarms(store.alarmsNow().filterNot { it.id == id })

@@ -1,5 +1,7 @@
 package app.materialclock.ui.sheets
 
+import android.media.RingtoneManager
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,12 +48,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialclock.ui.util.Haptic
 import app.materialclock.ui.util.pressScale
 import app.materialclock.ui.util.rememberHaptics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Shared M3 Expressive Settings primitives for the app suite (Samay, Tring, Tring++).
@@ -358,6 +366,7 @@ fun SettingsActionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 152.dp),
                 )
             }
             Spacer(Modifier.width(4.dp))
@@ -475,6 +484,31 @@ fun SwitchRow(
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = flip)
     }
+}
+
+private val ringtoneTitleCache = ConcurrentHashMap<String, String>()
+
+/**
+ * Resolves a ringtone [uri] title off the main thread with an in-memory cache so opening Settings
+ * or Edit Alarm never stalls frame 0 on a synchronous MediaProvider Binder IPC call.
+ */
+@Composable
+internal fun rememberRingtoneTitle(uri: String?, silentToken: String): String {
+    if (uri == null) return "Default"
+    if (uri == silentToken) return "Silent"
+    val cached = ringtoneTitleCache[uri]
+    if (cached != null) return cached
+    val appContext = LocalContext.current.applicationContext
+    val title by produceState(initialValue = "Default", key1 = uri) {
+        val resolved = withContext(Dispatchers.IO) {
+            runCatching {
+                RingtoneManager.getRingtone(appContext, Uri.parse(uri))?.getTitle(appContext)
+            }.getOrNull()
+        } ?: "Default"
+        ringtoneTitleCache[uri] = resolved
+        value = resolved
+    }
+    return title
 }
 
 private val OUTER_CORNER = 24.dp

@@ -17,6 +17,16 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Process-wide cache of polygon feature-mapping [Morph] instances so opening sheets with morphing
+ * controls (e.g. Settings palette swatches, ringing knob) never recomputes geometry on frame 0.
+ */
+private val morphCache = ConcurrentHashMap<Pair<RoundedPolygon, RoundedPolygon>, Morph>()
+
+private fun cachedMorph(from: RoundedPolygon, to: RoundedPolygon): Morph =
+    morphCache.computeIfAbsent(from to to) { Morph(from, to) }
 
 /** one frame of a morph; a fresh instance per progress value is what tells Compose the outline changed */
 private class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
@@ -33,7 +43,7 @@ private class MorphShape(private val morph: Morph, private val progress: Float) 
  */
 @Composable
 fun pressMorph(rest: RoundedPolygon, pressed: RoundedPolygon, interaction: InteractionSource): Shape {
-    val morph = remember(rest, pressed) { Morph(rest, pressed) }
+    val morph = remember(rest, pressed) { cachedMorph(rest, pressed) }
     val isPressed by interaction.collectIsPressedAsState()
     val progress by animateFloatAsState(
         if (isPressed) 1f else 0f,
@@ -46,7 +56,7 @@ fun pressMorph(rest: RoundedPolygon, pressed: RoundedPolygon, interaction: Inter
 /** Melts [off] into [on] as [isOn] flips, for a selection that should change shape, not only fill. */
 @Composable
 fun stateMorph(off: RoundedPolygon, on: RoundedPolygon, isOn: Boolean): Shape {
-    val morph = remember(off, on) { Morph(off, on) }
+    val morph = remember(off, on) { cachedMorph(off, on) }
     val progress by animateFloatAsState(
         if (isOn) 1f else 0f,
         MaterialTheme.motionScheme.defaultSpatialSpec(),

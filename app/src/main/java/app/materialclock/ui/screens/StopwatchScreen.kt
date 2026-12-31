@@ -4,10 +4,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,54 +75,107 @@ fun StopwatchScreen(
         if (stopwatch.laps.isNotEmpty()) listState.animateScrollToItem(0)
     }
 
-    Column(modifier = modifier.fillMaxSize().padding(contentPadding)) {
-        Spacer(Modifier.height(12.dp))
+    BoxWithConstraints(modifier = modifier.fillMaxSize().padding(contentPadding)) {
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
 
-        StackedDigits(
-            parts = listOf(a, b, c),
-            capHeight = READOUT_CAP,
-            color = MaterialTheme.colorScheme.primary,
-            leading = Icons.Rounded.Timer,
-            label = "Stopwatch, $a minutes $b seconds $c hundredths" +
-                if (stopwatch.running) ", running" else ", stopped",
-            pulseSeparators = stopwatch.running,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-
-        // The same 35 dp that separates mm from ss inside the readout. The readout's rows are
-        // ink-tight boxes, so this is a true ink gap and the button sits on the stack's own rhythm
-        // rather than at some other distance that happens to look close.
-        Spacer(Modifier.height(STACK_GAP))
-
-        // The control row is one height, always, so the band left for laps is the same on every
-        // frame of the screen's life: before the first press, mid-run, and after a reset. Nothing
-        // below the readout ever moves because of what is above it.
-        Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            StopwatchControls(
-                idle = !stopwatch.running && elapsed.isZero,
-                running = stopwatch.running,
-                onToggle = onToggle,
-                onLap = onLap,
-                onReset = onReset,
-            )
-            Spacer(Modifier.height(14.dp))
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(LAP_GAP),
+        if (isLandscape) {
+            val compactCap = (maxHeight * 0.17f).coerceIn(30.dp, 46.dp)
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(stopwatch.laps, key = { it.index }) { lap ->
-                    LapRow(
-                        lap = lap,
-                        isFastest = fastest == lap.index,
-                        isSlowest = slowest == lap.index,
-                        modifier = Modifier.animateItem(),
+                Column(
+                    modifier = Modifier.weight(0.50f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    StackedDigits(
+                        parts = listOf(a, b, c),
+                        capHeight = compactCap,
+                        color = MaterialTheme.colorScheme.primary,
+                        leading = Icons.Rounded.Timer,
+                        label = "Stopwatch, $a minutes $b seconds $c hundredths" +
+                            if (stopwatch.running) ", running" else ", stopped",
+                        pulseSeparators = stopwatch.running,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    StopwatchControls(
+                        idle = !stopwatch.running && elapsed.isZero,
+                        running = stopwatch.running,
+                        onToggle = onToggle,
+                        onLap = onLap,
+                        onReset = onReset,
                     )
                 }
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(0.50f).fillMaxHeight(),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(LAP_GAP),
+                ) {
+                    items(stopwatch.laps, key = { it.index }) { lap ->
+                        LapRow(
+                            lap = lap,
+                            isFastest = fastest == lap.index,
+                            isSlowest = slowest == lap.index,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(12.dp))
+
+                StackedDigits(
+                    parts = listOf(a, b, c),
+                    capHeight = READOUT_CAP,
+                    color = MaterialTheme.colorScheme.primary,
+                    leading = Icons.Rounded.Timer,
+                    label = "Stopwatch, $a minutes $b seconds $c hundredths" +
+                        if (stopwatch.running) ", running" else ", stopped",
+                    pulseSeparators = stopwatch.running,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+
+                // The same 35 dp that separates mm from ss inside the readout. The readout's rows are
+                // ink-tight boxes, so this is a true ink gap and the button sits on the stack's own rhythm
+                // rather than at some other distance that happens to look close.
+                Spacer(Modifier.height(STACK_GAP))
+
+                // The control row is one height, always, so the band left for laps is the same on every
+                // frame of the screen's life: before the first press, mid-run, and after a reset. Nothing
+                // below the readout ever moves because of what is above it.
+                Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    StopwatchControls(
+                        idle = !stopwatch.running && elapsed.isZero,
+                        running = stopwatch.running,
+                        onToggle = onToggle,
+                        onLap = onLap,
+                        onReset = onReset,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(LAP_GAP),
+                    ) {
+                        items(stopwatch.laps, key = { it.index }) { lap ->
+                            LapRow(
+                                lap = lap,
+                                isFastest = fastest == lap.index,
+                                isSlowest = slowest == lap.index,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
     }
 }
 

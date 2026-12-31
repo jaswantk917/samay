@@ -1,0 +1,3 @@
+• Fluid 120 Hz Material 3 Expressive transitions with 1:1 Predictive Back across Edit Alarm, Settings, Widgets Studio, and Add City
+• Upgraded alarm ringing experience: live slide-to-dismiss halo response, snooze time preview, 1-tap snooze cancel banner, and Settings preview
+• Adaptive 2-pane landscape layouts across every screen plus 360° rotary World Clock dial scrubbing and zero-shift dock tab switching

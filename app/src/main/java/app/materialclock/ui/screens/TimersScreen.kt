@@ -19,10 +19,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +73,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -250,83 +253,177 @@ private fun SetTimer(
         wasArmed = armed
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (canCancel) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                Surface(
-                    onClick = onCancelAdd,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+        val startContainer = if (armed) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+        val startContent = if (armed) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        if (isLandscape) {
+            val keyHeight = ((maxHeight - 24.dp) / 4f).coerceIn(38.dp, 52.dp)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(0.48f).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(18.dp))
-                        Text("Timers", style = MaterialTheme.typography.labelLargeEmphasized)
+                    if (canCancel) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                            Surface(
+                                onClick = onCancelAdd,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(16.dp))
+                                    Text("Timers", style = MaterialTheme.typography.labelLargeEmphasized)
+                                }
+                            }
+                        }
                     }
+                    DraftReadout(
+                        hh = hh,
+                        mm = mm,
+                        ss = ss,
+                        totalSeconds = total,
+                        showSwipeHint = showSwipeHint,
+                        onWind = onWind,
+                        onUserDrag = onTimerSwiped,
+                        cap = 42.dp,
+                    )
+                    AnimatedVisibility(
+                        visible = suggestions.isNotEmpty(),
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        LearnedTimerRow(
+                            suggestions = suggestions,
+                            selectedSeconds = total.toInt(),
+                            onSelect = onWind,
+                            onForget = onForgetSuggestion,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                    Winder(
+                        value = WIND_STOPS.indexOfLast { it <= total }.coerceAtLeast(0),
+                        range = WIND_STOPS.indices,
+                        onValueChange = { onWind(WIND_STOPS[it]) },
+                        isMajor = { WIND_STOPS.getOrNull(it) in WIND_MAJORS },
+                        showSwipeHint = showSwipeHint,
+                        onUserDrag = onTimerSwiped,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    WidePill(
+                        text = "Start",
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = onStart,
+                        height = 54.dp,
+                        container = startContainer,
+                        content = startContent,
+                        modifier = Modifier.graphicsLayer { scaleX = armPop.value; scaleY = armPop.value },
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.weight(0.52f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Keypad(
+                        onDigit = onDigit,
+                        onBackspace = onBackspace,
+                        onClear = onClear,
+                        keyHeight = keyHeight,
+                        rowGap = 6.dp,
+                    )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (canCancel) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                        Surface(
+                            onClick = onCancelAdd,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(18.dp))
+                                Text("Timers", style = MaterialTheme.typography.labelLargeEmphasized)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                DraftReadout(
+                    hh = hh,
+                    mm = mm,
+                    ss = ss,
+                    totalSeconds = total,
+                    showSwipeHint = showSwipeHint,
+                    onWind = onWind,
+                    onUserDrag = onTimerSwiped,
+                )
+                AnimatedVisibility(
+                    visible = suggestions.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    LearnedTimerRow(
+                        suggestions = suggestions,
+                        selectedSeconds = total.toInt(),
+                        onSelect = onWind,
+                        onForget = onForgetSuggestion,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                    )
+                }
+                if (suggestions.isEmpty()) {
+                    Spacer(Modifier.height((if (canCancel) 12.dp else 22.dp) - READOUT_OVERSHOOT))
+                }
+                Keypad(onDigit = onDigit, onBackspace = onBackspace, onClear = onClear)
+                Spacer(Modifier.height(10.dp))
+                Winder(
+                    value = WIND_STOPS.indexOfLast { it <= total }.coerceAtLeast(0),
+                    range = WIND_STOPS.indices,
+                    onValueChange = { onWind(WIND_STOPS[it]) },
+                    isMajor = { WIND_STOPS.getOrNull(it) in WIND_MAJORS },
+                    showSwipeHint = showSwipeHint,
+                    onUserDrag = onTimerSwiped,
+                )
+                Spacer(Modifier.height(10.dp))
+                WidePill(
+                    text = "Start",
+                    icon = Icons.Rounded.PlayArrow,
+                    onClick = onStart,
+                    height = 76.dp,
+                    container = startContainer,
+                    content = startContent,
+                    modifier = Modifier.graphicsLayer { scaleX = armPop.value; scaleY = armPop.value },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
         }
-        DraftReadout(
-            hh = hh,
-            mm = mm,
-            ss = ss,
-            totalSeconds = total,
-            showSwipeHint = showSwipeHint,
-            onWind = onWind,
-            onUserDrag = onTimerSwiped,
-        )
-        AnimatedVisibility(
-            visible = suggestions.isNotEmpty(),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            LearnedTimerRow(
-                suggestions = suggestions,
-                selectedSeconds = total.toInt(),
-                onSelect = onWind,
-                onForget = onForgetSuggestion,
-                modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-            )
-        }
-        if (suggestions.isEmpty()) {
-            Spacer(Modifier.height((if (canCancel) 12.dp else 22.dp) - READOUT_OVERSHOOT))
-        }
-        Keypad(onDigit = onDigit, onBackspace = onBackspace, onClear = onClear)
-        Spacer(Modifier.height(10.dp))
-        Winder(
-            value = WIND_STOPS.indexOfLast { it <= total }.coerceAtLeast(0),
-            range = WIND_STOPS.indices,
-            onValueChange = { onWind(WIND_STOPS[it]) },
-            isMajor = { WIND_STOPS.getOrNull(it) in WIND_MAJORS },
-            showSwipeHint = showSwipeHint,
-            onUserDrag = onTimerSwiped,
-        )
-        Spacer(Modifier.height(10.dp))
-        WidePill(
-            text = "Start",
-            icon = Icons.Rounded.PlayArrow,
-            onClick = onStart,
-            height = 76.dp,
-            container = if (armed) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
-            content = if (armed) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.graphicsLayer { scaleX = armPop.value; scaleY = armPop.value },
-        )
-        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -410,6 +507,7 @@ private fun DraftReadout(
     showSwipeHint: Boolean,
     onWind: (Int) -> Unit,
     onUserDrag: () -> Unit,
+    cap: Dp = 56.dp,
 ) {
     val six = "$hh$mm$ss"
     val firstReal = six.indexOfFirst { it in '1'..'9' }.let { if (it < 0) six.lastIndex else it }
@@ -423,7 +521,6 @@ private fun DraftReadout(
     val onWindState by androidx.compose.runtime.rememberUpdatedState(onWind)
     val onUserDragState by androidx.compose.runtime.rememberUpdatedState(onUserDrag)
 
-    val cap = 56.dp
     val litColor = MaterialTheme.colorScheme.onSurface
     val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
     val chevBaseColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -587,31 +684,38 @@ private fun DraftReadout(
 
 /** Ten digits and a backspace on a 3 × 4 grid. */
 @Composable
-private fun Keypad(onDigit: (Char) -> Unit, onBackspace: () -> Unit, onClear: () -> Unit) {
+private fun Keypad(
+    onDigit: (Char) -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    keyHeight: Dp = 58.dp,
+    rowGap: Dp = 8.dp,
+) {
     val rows = listOf("123", "456", "789")
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(rowGap),
     ) {
         rows.forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { c -> DigitKey(c, onDigit, Modifier.weight(1f)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(rowGap)) {
+                row.forEach { c -> DigitKey(c, onDigit, Modifier.weight(1f), keyHeight = keyHeight) }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(rowGap)) {
             Spacer(Modifier.weight(1f))
-            DigitKey('0', onDigit, Modifier.weight(1f))
+            DigitKey('0', onDigit, Modifier.weight(1f), keyHeight = keyHeight)
             KeyBox(
                 modifier = Modifier.weight(1f).onLongPress(onClear),
                 onClick = onBackspace,
                 container = Color.Transparent,
+                keyHeight = keyHeight,
                 label = "Delete",
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.Backspace,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(if (keyHeight < 48.dp) 22.dp else 26.dp),
                 )
             }
         }
@@ -619,11 +723,16 @@ private fun Keypad(onDigit: (Char) -> Unit, onBackspace: () -> Unit, onClear: ()
 }
 
 @Composable
-private fun DigitKey(digit: Char, onDigit: (Char) -> Unit, modifier: Modifier = Modifier) {
-    KeyBox(modifier = modifier, onClick = { onDigit(digit) }, label = digit.toString()) {
+private fun DigitKey(
+    digit: Char,
+    onDigit: (Char) -> Unit,
+    modifier: Modifier = Modifier,
+    keyHeight: Dp = 58.dp,
+) {
+    KeyBox(modifier = modifier, onClick = { onDigit(digit) }, keyHeight = keyHeight, label = digit.toString()) {
         Text(
             digit.toString(),
-            style = MaterialTheme.typography.headlineMedium.copy(
+            style = (if (keyHeight < 48.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
                 fontFamily = ClockFace.family(opticalSize = 28f, width = 100f, weight = 500),
             ),
             color = MaterialTheme.colorScheme.onSurface,
@@ -636,6 +745,7 @@ private fun KeyBox(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    keyHeight: Dp = 58.dp,
     label: String,
     content: @Composable () -> Unit,
 ) {
@@ -652,7 +762,7 @@ private fun KeyBox(
         shape = RoundedCornerShape(percent = corner),
         interactionSource = press,
         modifier = modifier
-            .height(58.dp)
+            .height(keyHeight)
             .pressScale(press, pressed = 0.94f)
             .clearAndSetSemantics { contentDescription = label },
     ) {
@@ -696,126 +806,171 @@ private fun RunningTimerHero(
     }
 
     val measurer = rememberTextMeasurer()
-    val maxTextWidth = RING_SIZE_DP.dp * 0.62f
-    val capHeight = with(LocalDensity.current) {
-        val ref = 60.dp
-        val refStyle = ClockFace.numerals(
-            capHeight = ref,
-            width = ClockFace.TIMER_WIDTH,
-            weight = ClockFace.TIMER_WEIGHT,
-            slashedZero = true,
-        )
-        val measured = measurer.measure(text, refStyle).size.width.toDp()
-        if (measured <= maxTextWidth) ref else ref * (maxTextWidth / measured)
-    }
+    val density = LocalDensity.current
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = if (onBackToList != null) Arrangement.SpaceBetween else Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBackToList != null) {
-                Surface(
-                    onClick = { haptics.play(Haptic.Tap); onBackToList() },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(18.dp))
-                        Text("All ($totalTimers)", style = MaterialTheme.typography.labelLargeEmphasized)
-                    }
-                }
-            }
-            Surface(
-                onClick = { haptics.play(Haptic.Tap); onRenameClick() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        timer.label.ifBlank { "Timer" },
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        Icons.Outlined.Edit,
-                        contentDescription = "Rename timer",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+        val ringSize = if (isLandscape) {
+            minOf(maxHeight - 8.dp, 224.dp).coerceAtLeast(150.dp)
+        } else {
+            RING_SIZE_DP.dp
         }
-
-        Spacer(Modifier.weight(1f))
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
-            CircularWavyProgressIndicator(
-                progress = { timer.fractionLeft(nowElapsedMillis) },
-                modifier = Modifier.size(RING_SIZE_DP.dp),
-                color = ringColor,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                stroke = Stroke(width = with(LocalDensity.current) { 18.dp.toPx() }, cap = StrokeCap.Round),
-                trackStroke = Stroke(width = with(LocalDensity.current) { 18.dp.toPx() }, cap = StrokeCap.Round),
-                gapSize = 10.dp,
-                wavelength = 76.dp,
-                amplitude = { if (running) 1f else 0f },
-                waveSpeed = if (running) 28.dp else 0.dp,
-            )
-            Numerals(
-                text = text,
-                capHeight = capHeight,
-                color = MaterialTheme.colorScheme.onSurface,
+        val strokeDp = if (isLandscape) 14.dp else 18.dp
+        val maxTextWidth = ringSize * 0.62f
+        val capHeight = with(density) {
+            val ref = if (isLandscape) 48.dp else 60.dp
+            val refStyle = ClockFace.numerals(
+                capHeight = ref,
                 width = ClockFace.TIMER_WIDTH,
                 weight = ClockFace.TIMER_WEIGHT,
                 slashedZero = true,
             )
+            val measured = measurer.measure(text, refStyle).size.width.toDp()
+            if (measured <= maxTextWidth) ref else ref * (maxTextWidth / measured)
         }
-        Spacer(Modifier.weight(1f))
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                WidePill(
-                    text = if (running) "Pause" else "Resume",
-                    icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    onClick = onPauseResume,
-                    height = 78.dp,
-                )
+        @Composable
+        fun HeaderChips() {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = if (onBackToList != null) Arrangement.SpaceBetween else Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBackToList != null) {
+                    Surface(
+                        onClick = { haptics.play(Haptic.Tap); onBackToList() },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(18.dp))
+                            Text("All ($totalTimers)", style = MaterialTheme.typography.labelLargeEmphasized)
+                        }
+                    }
+                }
+                Surface(
+                    onClick = { haptics.play(Haptic.Tap); onRenameClick() },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            timer.label.ifBlank { "Timer" },
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            Icons.Outlined.Edit,
+                            contentDescription = "Rename timer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
             }
-            Box(Modifier.weight(1f)) {
-                WidePill(
-                    text = "+10s",
-                    icon = Icons.Rounded.Add,
-                    onClick = onAddTen,
-                    height = 78.dp,
-                    container = MaterialTheme.colorScheme.secondaryContainer,
-                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+        }
+
+        @Composable
+        fun ProgressRing() {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                CircularWavyProgressIndicator(
+                    progress = { timer.fractionLeft(nowElapsedMillis) },
+                    modifier = Modifier.size(ringSize),
+                    color = ringColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    stroke = Stroke(width = with(density) { strokeDp.toPx() }, cap = StrokeCap.Round),
+                    trackStroke = Stroke(width = with(density) { strokeDp.toPx() }, cap = StrokeCap.Round),
+                    gapSize = 10.dp,
+                    wavelength = if (isLandscape) 60.dp else 76.dp,
+                    amplitude = { if (running) 1f else 0f },
+                    waveSpeed = if (running) 28.dp else 0.dp,
+                )
+                Numerals(
+                    text = text,
+                    capHeight = capHeight,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    width = ClockFace.TIMER_WIDTH,
+                    weight = ClockFace.TIMER_WEIGHT,
+                    slashedZero = true,
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        WidePill(
-            text = "Cancel",
-            icon = Icons.Rounded.Close,
-            onClick = onCancel,
-            outlined = true,
-            content = MaterialTheme.colorScheme.onSurfaceVariant,
-            height = 78.dp,
-        )
-        Spacer(Modifier.height(10.dp))
+
+        @Composable
+        fun ActionPills(pillHeight: Dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    WidePill(
+                        text = if (running) "Pause" else "Resume",
+                        icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        onClick = onPauseResume,
+                        height = pillHeight,
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    WidePill(
+                        text = "+10s",
+                        icon = Icons.Rounded.Add,
+                        onClick = onAddTen,
+                        height = pillHeight,
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            WidePill(
+                text = "Cancel",
+                icon = Icons.Rounded.Close,
+                onClick = onCancel,
+                outlined = true,
+                content = MaterialTheme.colorScheme.onSurfaceVariant,
+                height = pillHeight,
+            )
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(0.46f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    ProgressRing()
+                }
+                Column(
+                    modifier = Modifier.weight(0.54f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    HeaderChips()
+                    Spacer(Modifier.height(14.dp))
+                    ActionPills(pillHeight = 58.dp)
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                HeaderChips()
+                Spacer(Modifier.weight(1f))
+                ProgressRing()
+                Spacer(Modifier.weight(1f))
+                ActionPills(pillHeight = 78.dp)
+                Spacer(Modifier.height(10.dp))
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package app.materialclock.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,19 +10,24 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -49,9 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +68,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.materialclock.core.WorldCity
 import app.materialclock.data.HourFormat
@@ -70,7 +79,9 @@ import app.materialclock.ui.util.pressScale
 import app.materialclock.ui.util.rememberHaptics
 import java.time.ZoneId
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -81,11 +92,12 @@ import kotlin.math.sin
  * that city is currently in daytime (`primary`) or night (`secondaryContainer`), so "who is awake"
  * reads as a shape and a colour at a glance.
  *
- * Dragging horizontally across the dial scrubs all cities forward or backward in time (±12 hours)
- * in 15-minute steps with hourly haptic ticks, making cross-timezone planning effortless without
- * adding any extra controls when you just want the current time.
+ * Dragging circularly anywhere around the 360° dial (top half, bottom half, left/right, or by
+ * grabbing any city hand directly) rotates all cities 1:1 in lockstep with your finger (±12 hours)
+ * in 15-minute steps with hourly haptic ticks.
  */
 private const val ROW_HEIGHT_DP = 128
+private const val ROW_HEIGHT_LANDSCAPE_DP = 92
 private const val MAX_OFFSET_MINUTES = 12 * 60
 private const val STEP_MINUTES = 15
 
@@ -109,70 +121,151 @@ fun WorldClockScreen(
     val effectiveMillis = nowUtcMillis + offsetMinutes * 60_000L
     val measurer = rememberTextMeasurer()
     val haptics = rememberHaptics()
+    val layoutDirection = LocalLayoutDirection.current
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CityDial(
-                    cities = cities,
-                    nowUtcMillis = effectiveMillis,
-                    offsetMinutes = offsetMinutes,
-                    onOffsetMinutesChange = onOffsetMinutesChange,
-                    measurer = measurer,
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+
+        if (isLandscape) {
+            val startPad = contentPadding.calculateStartPadding(layoutDirection) + 16.dp
+            val endPad = contentPadding.calculateEndPadding(layoutDirection) + 16.dp
+            val topPad = contentPadding.calculateTopPadding()
+            val bottomPad = contentPadding.calculateBottomPadding()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = startPad, end = endPad),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 54.dp, end = 54.dp, top = 4.dp, bottom = 12.dp)
-                        .aspectRatio(1f),
-                )
-                AnimatedVisibility(
-                    visible = offsetMinutes != 0,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
+                        .weight(0.42f)
+                        .fillMaxHeight()
+                        .padding(top = topPad + 2.dp, bottom = bottomPad),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Surface(
-                        onClick = {
+                    CityDial(
+                        cities = cities,
+                        nowUtcMillis = effectiveMillis,
+                        offsetMinutes = offsetMinutes,
+                        onOffsetMinutesChange = onOffsetMinutesChange,
+                        measurer = measurer,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .sizeIn(maxWidth = 248.dp, maxHeight = 248.dp)
+                            .aspectRatio(1f, matchHeightConstraintsFirst = true),
+                    )
+                    BackToNowChip(
+                        visible = offsetMinutes != 0,
+                        onReset = {
                             haptics.play(Haptic.Threshold)
                             onOffsetMinutesChange(0)
                         },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.padding(bottom = 12.dp),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                "Back to now",
-                                style = MaterialTheme.typography.labelLargeEmphasized,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(0.58f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(cities, key = { it.zone.id }) { city ->
+                        CityRow(
+                            city = city,
+                            home = home,
+                            nowUtcMillis = effectiveMillis,
+                            use24h = use24h,
+                            showSeconds = settings.showSeconds && offsetMinutes == 0,
+                            onRemove = { onRemove(city) },
+                            rowHeight = ROW_HEIGHT_LANDSCAPE_DP.dp,
+                            horizontalOuterPadding = 0.dp,
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                item {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CityDial(
+                            cities = cities,
+                            nowUtcMillis = effectiveMillis,
+                            offsetMinutes = offsetMinutes,
+                            onOffsetMinutesChange = onOffsetMinutesChange,
+                            measurer = measurer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 54.dp, end = 54.dp, top = 4.dp, bottom = 12.dp)
+                                .aspectRatio(1f),
+                        )
+                        BackToNowChip(
+                            visible = offsetMinutes != 0,
+                            onReset = {
+                                haptics.play(Haptic.Threshold)
+                                onOffsetMinutesChange(0)
+                            },
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                    }
+                }
+                items(cities, key = { it.zone.id }) { city ->
+                    CityRow(
+                        city = city,
+                        home = home,
+                        nowUtcMillis = effectiveMillis,
+                        use24h = use24h,
+                        showSeconds = settings.showSeconds && offsetMinutes == 0,
+                        onRemove = { onRemove(city) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
         }
-        items(cities, key = { it.zone.id }) { city ->
-            CityRow(
-                city = city,
-                home = home,
-                nowUtcMillis = effectiveMillis,
-                use24h = use24h,
-                showSeconds = settings.showSeconds && offsetMinutes == 0,
-                onRemove = { onRemove(city) },
-                modifier = Modifier.animateItem(),
-            )
+    }
+}
+
+@Composable
+private fun BackToNowChip(
+    visible: Boolean,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        Surface(
+            onClick = onReset,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = modifier,
+        ) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    "Back to now",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
         }
     }
 }
@@ -196,6 +289,13 @@ private fun CityDial(
     val currentOffset by rememberUpdatedState(offsetMinutes)
     val onOffset by rememberUpdatedState(onOffsetMinutesChange)
     var dragAccum by remember { mutableFloatStateOf(0f) }
+    var scrubbing by remember { mutableStateOf(false) }
+
+    val rimGlow by animateFloatAsState(
+        targetValue = if (scrubbing) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "dialScrubRim",
+    )
 
     val hourStyle = MaterialTheme.typography.headlineMedium.copy(color = ghost.copy(alpha = .45f))
     val dayPillStyle = MaterialTheme.typography.labelSmall.copy(
@@ -211,35 +311,89 @@ private fun CityDial(
         modifier
             .holdsTabSwipes()
             .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragAccum = currentOffset.toFloat() },
-                ) { change, dx ->
-                    change.consume()
-                    val minsPerPx = 360f / size.width.coerceAtLeast(1)
-                    dragAccum = (dragAccum + dx * minsPerPx).coerceIn(
-                        -MAX_OFFSET_MINUTES.toFloat(),
-                        MAX_OFFSET_MINUTES.toFloat(),
-                    )
-                    val snapped = ((dragAccum / STEP_MINUTES).roundToInt() * STEP_MINUTES)
-                        .coerceIn(-MAX_OFFSET_MINUTES, MAX_OFFSET_MINUTES)
-                    if (snapped != currentOffset) {
-                        when {
-                            snapped == 0 -> haptics.play(Haptic.Threshold)
-                            snapped % 60 == 0 -> haptics.play(Haptic.Segment)
+                val twoPi = (2.0 * PI).toFloat()
+                val pi = PI.toFloat()
+                // 360° around the 12-hour dial = 720 minutes, keeping hands locked 1:1 to your finger
+                // in every quadrant (top half, bottom half, left, and right).
+                val minsPerRadian = 720f / twoPi
+                var lastAngle = Float.NaN
+
+                detectDragGestures(
+                    onDragStart = { startPos ->
+                        scrubbing = true
+                        dragAccum = currentOffset.toFloat()
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val deadZone = 16.dp.toPx()
+                        lastAngle = if (hypot(startPos.x - cx, startPos.y - cy) >= deadZone) {
+                            atan2(startPos.y - cy, startPos.x - cx)
+                        } else {
+                            Float.NaN
                         }
-                        onOffset(snapped)
+                    },
+                    onDragEnd = {
+                        scrubbing = false
+                        lastAngle = Float.NaN
+                    },
+                    onDragCancel = {
+                        scrubbing = false
+                        lastAngle = Float.NaN
+                    },
+                ) { change, _ ->
+                    change.consume()
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val deadZone = 16.dp.toPx()
+                    val pos = change.position
+                    val dist = hypot(pos.x - cx, pos.y - cy)
+                    if (dist < deadZone) {
+                        lastAngle = Float.NaN
+                        return@detectDragGestures
                     }
+                    val angle = atan2(pos.y - cy, pos.x - cx)
+                    if (!lastAngle.isNaN()) {
+                        var delta = angle - lastAngle
+                        if (delta > pi) delta -= twoPi
+                        if (delta < -pi) delta += twoPi
+                        dragAccum = (dragAccum + delta * minsPerRadian).coerceIn(
+                            -MAX_OFFSET_MINUTES.toFloat(),
+                            MAX_OFFSET_MINUTES.toFloat(),
+                        )
+                        val snapped = ((dragAccum / STEP_MINUTES).roundToInt() * STEP_MINUTES)
+                            .coerceIn(-MAX_OFFSET_MINUTES, MAX_OFFSET_MINUTES)
+                        if (snapped != currentOffset) {
+                            when {
+                                snapped == 0 -> haptics.play(Haptic.Threshold)
+                                snapped % 60 == 0 -> haptics.play(Haptic.Segment)
+                            }
+                            onOffset(snapped)
+                        }
+                    }
+                    lastAngle = angle
                 }
             },
     ) {
         val r = size.minDimension / 2f
         val c = Offset(size.width / 2f, size.height / 2f)
         drawCircle(face, radius = r, center = c)
+        if (rimGlow > 0.01f) {
+            val stroke = 2.5.dp.toPx()
+            drawCircle(
+                color = accent.copy(alpha = 0.45f * rimGlow),
+                radius = r - stroke / 2f,
+                center = c,
+                style = Stroke(width = stroke),
+            )
+        }
+
+        // Proportional radii so the dial stays balanced both full-size in portrait and compact in landscape.
+        val indexRadius = r * 0.72f
+        val handTipRadius = r * 0.59f
 
         // 12 / 3 / 6 / 9 set large and ghosted; the rest are dots. Straight from the render.
         for (i in 0 until 12) {
             val a = (i / 12f) * 2f * PI.toFloat() - PI.toFloat() / 2f
-            val p = Offset(c.x + cos(a) * (r - 44.dp.toPx()), c.y + sin(a) * (r - 44.dp.toPx()))
+            val p = Offset(c.x + cos(a) * indexRadius, c.y + sin(a) * indexRadius)
             if (i % 3 == 0) {
                 val label = if (i == 0) "12" else i.toString()
                 val m = measurer.measure(label, hourStyle)
@@ -259,8 +413,7 @@ private fun CityDial(
             val hours12 = (local.hour % 12) + local.minute / 60f
             val angle = hours12 / 12f * 360f - 90f
             val rad = angle * PI.toFloat() / 180f
-            val len = r - 62.dp.toPx()
-            val tip = Offset(c.x + cos(rad) * len, c.y + sin(rad) * len)
+            val tip = Offset(c.x + cos(rad) * handTipRadius, c.y + sin(rad) * handTipRadius)
 
             drawLine(handColor, start = c, end = tip, strokeWidth = 2.dp.toPx())
 
@@ -297,6 +450,8 @@ private fun CityRow(
     showSeconds: Boolean,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    rowHeight: Dp = ROW_HEIGHT_DP.dp,
+    horizontalOuterPadding: Dp = 16.dp,
 ) {
     val local = city.timeAt(nowUtcMillis)
     val night = city.isNight(nowUtcMillis)
@@ -337,8 +492,8 @@ private fun CityRow(
             shape = RoundedCornerShape(percent = 50),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(ROW_HEIGHT_DP.dp)
+                .padding(horizontal = horizontalOuterPadding)
+                .height(rowHeight)
                 .pressScale(press)
                 .combinedClickable(
                     interactionSource = press,
@@ -361,14 +516,14 @@ private fun CityRow(
                 Surface(
                     color = badgeColor,
                     shape = CircleShape,
-                    modifier = Modifier.size(51.dp),
+                    modifier = Modifier.size(if (rowHeight < 100.dp) 44.dp else 51.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (night) Icons.Outlined.Bedtime else Icons.Outlined.LightMode,
                             contentDescription = if (night) "night" else "daytime",
                             tint = badgeInk,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(if (rowHeight < 100.dp) 21.dp else 24.dp),
                         )
                     }
                 }
@@ -393,7 +548,7 @@ private fun CityRow(
                 }
                 Text(
                     clock,
-                    style = if (showSeconds) {
+                    style = if (showSeconds || rowHeight < 100.dp) {
                         MaterialTheme.typography.titleLargeEmphasized
                     } else {
                         MaterialTheme.typography.headlineMediumEmphasized

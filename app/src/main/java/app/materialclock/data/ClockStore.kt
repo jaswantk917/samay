@@ -396,9 +396,8 @@ class ClockStore(private val context: Context) {
         }.getOrDefault(ClockSettings())
 
         val SEED_ALARMS = listOf(
-            Alarm(1, LocalTime.of(6, 40), "Gym", setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)),
-            Alarm(2, LocalTime.of(7, 15), "Work", Alarm.WEEKDAYS),
-            Alarm(3, LocalTime.of(8, 0), "Standup", setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY), enabled = false),
+            Alarm(1, LocalTime.of(7, 0), "Wake up", Alarm.WEEKDAYS, enabled = false),
+            Alarm(2, LocalTime.of(8, 30), "Weekend", setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), enabled = false),
         )
 
         val SEED_CITIES = listOf(

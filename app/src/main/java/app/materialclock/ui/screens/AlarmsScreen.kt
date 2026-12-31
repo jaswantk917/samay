@@ -21,10 +21,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.util.lerp
 import app.materialclock.ui.util.pressScale
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.Haptic
@@ -80,6 +83,13 @@ import app.materialclock.core.Alarm
 import app.materialclock.data.WeekStart
 import app.materialclock.data.order
 import app.materialclock.ui.sheets.systemFirstDay
+import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.materialclock.ui.util.TransitionOrigin
 import app.materialclock.ui.theme.CapText
 import app.materialclock.ui.theme.ClockFace
 import app.materialclock.ui.theme.Numerals
@@ -165,13 +175,16 @@ fun AlarmsScreen(
     weekStart: WeekStart,
     nowMinuteMillis: Long = System.currentTimeMillis(),
     suggestion: app.materialclock.core.HorizonSuggestion? = null,
+    hiddenAlarmId: Long? = null,
     onToggle: (Long) -> Unit,
     onEdit: (Alarm) -> Unit,
+    onEditWithOrigin: ((Alarm, TransitionOrigin?) -> Unit)? = null,
     onCreateAt: (java.time.LocalTime) -> Unit = {},
     onCreateSuggested: (java.time.LocalTime, String) -> Unit = { t, _ -> onCreateAt(t) },
     onDismissSuggestion: (String) -> Unit = {},
     onDelete: (Alarm) -> Unit,
     onSkip: (Long, Boolean) -> Unit,
+    onDismissSnooze: (Long) -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -180,6 +193,9 @@ fun AlarmsScreen(
     val order = remember(weekStart) { weekStart.order(systemFirstDay()) }
     val now = remember(nowMinuteMillis) {
         java.time.Instant.ofEpochMilli(nowMinuteMillis).atZone(java.time.ZoneId.systemDefault())
+    }
+    val openEdit: (Alarm, TransitionOrigin?) -> Unit = { alarm, origin ->
+        if (onEditWithOrigin != null) onEditWithOrigin(alarm, origin) else onEdit(alarm)
     }
     if (alarms.isEmpty()) {
         Column(
@@ -190,7 +206,7 @@ fun AlarmsScreen(
                 alarms = alarms,
                 now = now,
                 suggestion = suggestion,
-                onEditAlarm = onEdit,
+                onEditAlarm = { openEdit(it, null) },
                 onCreateAt = onCreateAt,
                 onCreateSuggested = onCreateSuggested,
                 onSkipAlarm = { id -> onSkip(id, true) },
@@ -213,6 +229,12 @@ fun AlarmsScreen(
         }
         return
     }
+    val snoozedAlarms = remember(alarms, nowMinuteMillis) {
+        alarms.filter { a ->
+            val until = a.snoozedUntilMillis
+            a.enabled && until != null && until > nowMinuteMillis
+        }.sortedBy { it.snoozedUntilMillis }
+    }
     val rows = remember(alarms) { pairUp(alarms) }
     val fitMetrics = rememberGridFitMetrics()
     val density = LocalDensity.current
@@ -225,53 +247,232 @@ fun AlarmsScreen(
     }
     var highlightedId by remember { mutableStateOf<Long?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val rowWidth = (
-            maxWidth -
-                contentPadding.calculateLeftPadding(layoutDirection) -
-                contentPadding.calculateRightPadding(layoutDirection)
-            ).coerceAtLeast(1.dp)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(GRID_GAP),
-        ) {
-            item(key = "horizon") {
-                AlarmHorizon(
-                    alarms = alarms,
-                    now = now,
-                    suggestion = suggestion,
-                    onEditAlarm = onEdit,
-                    onCreateAt = onCreateAt,
-                    onCreateSuggested = onCreateSuggested,
-                    onSkipAlarm = { id -> onSkip(id, true) },
-                    onDismissSuggestion = onDismissSuggestion,
-                    onHighlightChange = { highlightedId = it },
-                    modifier = Modifier.animateItem(),
-                )
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+
+        if (isLandscape) {
+            val startPad = contentPadding.calculateLeftPadding(layoutDirection)
+            val endPad = contentPadding.calculateRightPadding(layoutDirection)
+            val topPad = contentPadding.calculateTopPadding()
+            val bottomPad = contentPadding.calculateBottomPadding()
+            val paneGap = 16.dp
+            val innerWidth = (maxWidth - startPad - endPad - paneGap).coerceAtLeast(1.dp)
+            val rightPaneWidth = (innerWidth * 0.56f).coerceAtLeast(1.dp)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = startPad, end = endPad),
+                horizontalArrangement = Arrangement.spacedBy(paneGap),
+            ) {
+                LazyColumn(
+                    modifier = Modifier.weight(0.44f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+                ) {
+                    if (snoozedAlarms.isNotEmpty()) {
+                        items(snoozedAlarms, key = { "snooze-${it.id}" }) { snoozed ->
+                            SnoozedAlarmBanner(
+                                alarm = snoozed,
+                                onDismiss = { onDismissSnooze(snoozed.id) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                    item(key = "horizon") {
+                        AlarmHorizon(
+                            alarms = alarms,
+                            now = now,
+                            suggestion = suggestion,
+                            onEditAlarm = { openEdit(it, null) },
+                            onCreateAt = onCreateAt,
+                            onCreateSuggested = onCreateSuggested,
+                            onSkipAlarm = { id -> onSkip(id, true) },
+                            onDismissSuggestion = onDismissSuggestion,
+                            onHighlightChange = { highlightedId = it },
+                            compactHeight = true,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(0.56f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+                ) {
+                    items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
+                        TileRow(
+                            row = row,
+                            now = now,
+                            rowWidth = rightPaneWidth,
+                            fitMetrics = fitMetrics,
+                            noteLineHeight = noteLineHeight,
+                            modifier = Modifier.animateItem(),
+                        ) { alarm, wide, targetWidth ->
+                            AlarmTile(
+                                alarm = alarm,
+                                order = order,
+                                now = now,
+                                targetWidth = targetWidth,
+                                fitMetrics = fitMetrics,
+                                highlighted = highlightedId == alarm.id,
+                                lifted = hiddenAlarmId == alarm.id,
+                                onToggle = { onToggle(alarm.id) },
+                                onEdit = { origin -> openEdit(alarm, origin) },
+                                onDelete = { onDelete(alarm) },
+                                onSkip = { skip -> onSkip(alarm.id, skip) },
+                                wide = wide,
+                            )
+                        }
+                    }
+                }
             }
-            items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
-                TileRow(
-                    row = row,
-                    now = now,
-                    rowWidth = rowWidth,
-                    fitMetrics = fitMetrics,
-                    noteLineHeight = noteLineHeight,
-                    modifier = Modifier.animateItem(),
-                ) { alarm, wide, targetWidth ->
-                    AlarmTile(
-                        alarm = alarm,
-                        order = order,
+        } else {
+            val rowWidth = (
+                maxWidth -
+                    contentPadding.calculateLeftPadding(layoutDirection) -
+                    contentPadding.calculateRightPadding(layoutDirection)
+                ).coerceAtLeast(1.dp)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+            ) {
+                if (snoozedAlarms.isNotEmpty()) {
+                    items(snoozedAlarms, key = { "snooze-${it.id}" }) { snoozed ->
+                        SnoozedAlarmBanner(
+                            alarm = snoozed,
+                            onDismiss = { onDismissSnooze(snoozed.id) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                item(key = "horizon") {
+                    AlarmHorizon(
+                        alarms = alarms,
                         now = now,
-                        targetWidth = targetWidth,
-                        fitMetrics = fitMetrics,
-                        highlighted = highlightedId == alarm.id,
-                        onToggle = { onToggle(alarm.id) },
-                        onEdit = { onEdit(alarm) },
-                        onDelete = { onDelete(alarm) },
-                        onSkip = { skip -> onSkip(alarm.id, skip) },
-                        wide = wide,
+                        suggestion = suggestion,
+                        onEditAlarm = { openEdit(it, null) },
+                        onCreateAt = onCreateAt,
+                        onCreateSuggested = onCreateSuggested,
+                        onSkipAlarm = { id -> onSkip(id, true) },
+                        onDismissSuggestion = onDismissSuggestion,
+                        onHighlightChange = { highlightedId = it },
+                        modifier = Modifier.animateItem(),
                     )
                 }
+                items(rows, key = { row -> row.alarms.joinToString("-") { it.id.toString() } }) { row ->
+                    TileRow(
+                        row = row,
+                        now = now,
+                        rowWidth = rowWidth,
+                        fitMetrics = fitMetrics,
+                        noteLineHeight = noteLineHeight,
+                        modifier = Modifier.animateItem(),
+                    ) { alarm, wide, targetWidth ->
+                        AlarmTile(
+                            alarm = alarm,
+                            order = order,
+                            now = now,
+                            targetWidth = targetWidth,
+                            fitMetrics = fitMetrics,
+                            highlighted = highlightedId == alarm.id,
+                            lifted = hiddenAlarmId == alarm.id,
+                            onToggle = { onToggle(alarm.id) },
+                            onEdit = { origin -> openEdit(alarm, origin) },
+                            onDelete = { onDelete(alarm) },
+                            onSkip = { skip -> onSkip(alarm.id, skip) },
+                            wide = wide,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Calm Material 3 Expressive pill banner shown when an alarm is actively snoozed, giving the user
+ * a 1-tap way to stop the pending snooze without toggling off a repeating schedule.
+ */
+@Composable
+private fun SnoozedAlarmBanner(
+    alarm: Alarm,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptics = rememberHaptics()
+    val untilMillis = alarm.snoozedUntilMillis ?: return
+    val untilTime = remember(untilMillis) {
+        java.time.Instant.ofEpochMilli(untilMillis)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalTime()
+    }
+    val use24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
+    val untilLabel = remember(untilTime, use24h) {
+        if (use24h) {
+            "%02d:%02d".format(untilTime.hour, untilTime.minute)
+        } else {
+            val h12 = (untilTime.hour % 12).takeIf { it != 0 } ?: 12
+            val ap = if (untilTime.hour < 12) "AM" else "PM"
+            "%d:%02d %s".format(h12, untilTime.minute, ap)
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = RoundedCornerShape(24.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(MaterialShapes.Cookie9Sided.toShape())
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Snooze,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = alarm.label.ifBlank { "Alarm snoozed" },
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Rings again at $untilLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    maxLines = 1,
+                )
+            }
+            FilledTonalButton(
+                onClick = {
+                    haptics.play(Haptic.Confirm)
+                    onDismiss()
+                },
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text("Dismiss", style = MaterialTheme.typography.labelLargeEmphasized)
             }
         }
     }
@@ -474,8 +675,9 @@ private fun AlarmTile(
     targetWidth: Dp,
     fitMetrics: GridFitMetrics,
     highlighted: Boolean = false,
+    lifted: Boolean = false,
     onToggle: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (TransitionOrigin?) -> Unit,
     onDelete: () -> Unit,
     onSkip: (Boolean) -> Unit,
     wide: Boolean,
@@ -487,6 +689,7 @@ private fun AlarmTile(
     val haptics = rememberHaptics()
     val press = remember { MutableInteractionSource() }
     var menu by remember { mutableStateOf(false) }
+    var tileBounds by remember { mutableStateOf<Rect?>(null) }
     val container by animateColorAsState(
         if (armed) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -532,21 +735,44 @@ private fun AlarmTile(
     val meridiemFit = rememberMeridiemFit(meridiem, minutesText, settledCap, weight)
     val timeToDays = (settledCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
 
+    // Smoothly bloom card details back in on Edit Alarm touchdown so numerals, days, label, and
+    // switch emerge gracefully inside the landed card instead of popping in on a single frame.
+    val contentReveal = remember { Animatable(if (lifted) 0f else 1f) }
+    LaunchedEffect(lifted) {
+        if (lifted) {
+            contentReveal.snapTo(0f)
+        } else if (contentReveal.value < 1f) {
+            contentReveal.animateTo(
+                1f,
+                tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    val tileShape = RoundedCornerShape(corner)
     Surface(
         color = container,
-        shape = RoundedCornerShape(corner),
+        shape = tileShape,
         border = if (highlightBorder.alpha > 0.01f) androidx.compose.foundation.BorderStroke(2.dp, highlightBorder) else null,
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .onGloballyPositioned { coords -> if (!lifted) tileBounds = coords.boundsInRoot() }
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+                alpha = if (lifted) 0f else 1f
+            }
             .pressScale(press)
+            .clip(tileShape)
             .combinedClickable(
                 interactionSource = press,
                 indication = LocalIndication.current,
                 hapticFeedbackEnabled = false,
                 onLongClick = { haptics.play(Haptic.Hold); menu = true },
                 onLongClickLabel = "Delete",
-                onClick = onEdit,
+                onClick = {
+                    onEdit(tileBounds?.let { TransitionOrigin(it, cornerRadius = corner, containerColor = container) })
+                },
             )
             // One announcement for the whole tile. Otherwise a screen reader finds a bare Switch
             // beside a time it reads out digit by digit, and seven unlabelled day letters.
@@ -560,7 +786,17 @@ private fun AlarmTile(
                 }
             },
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val r = contentReveal.value
+                    alpha = r
+                    val s = lerp(0.94f, 1f, r)
+                    scaleX = s
+                    scaleY = s
+                },
+        ) {
             DropdownMenu(menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
                 DropdownMenuItem(
                     text = { Text("Delete") },

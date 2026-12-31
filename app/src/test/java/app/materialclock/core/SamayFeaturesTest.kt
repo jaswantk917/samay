@@ -548,6 +548,13 @@ class SamayFeaturesTest {
         )
         assertEquals(4, capped.size)
     }
+
+    @Test
+    fun freshInstallSeedAlarmsAreAllDisabled() {
+        val seeds = app.materialclock.data.ClockStore.SEED_ALARMS
+        assertTrue(seeds.isNotEmpty())
+        assertTrue(seeds.none { it.enabled }, "Fresh install seed alarms must start disabled")
+    }
 }
 
 
