@@ -21,10 +21,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.util.lerp
 import app.materialclock.ui.util.pressScale
 import app.materialclock.ui.util.rememberHaptics
 import app.materialclock.ui.util.Haptic
@@ -650,6 +653,20 @@ private fun AlarmTile(
     val meridiemFit = rememberMeridiemFit(meridiem, minutesText, settledCap, weight)
     val timeToDays = (settledCap * MERIDIEM_GAP_FRACTION - SWITCH_TOUCH_INSET_DP.dp).coerceAtLeast(8.dp)
 
+    // Smoothly bloom card details back in on Edit Alarm touchdown so numerals, days, label, and
+    // switch emerge gracefully inside the landed card instead of popping in on a single frame.
+    val contentReveal = remember { Animatable(if (lifted) 0f else 1f) }
+    LaunchedEffect(lifted) {
+        if (lifted) {
+            contentReveal.snapTo(0f)
+        } else if (contentReveal.value < 1f) {
+            contentReveal.animateTo(
+                1f,
+                tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
     val tileShape = RoundedCornerShape(corner)
     Surface(
         color = container,
@@ -657,7 +674,7 @@ private fun AlarmTile(
         border = if (highlightBorder.alpha > 0.01f) androidx.compose.foundation.BorderStroke(2.dp, highlightBorder) else null,
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
+            .onGloballyPositioned { coords -> if (!lifted) tileBounds = coords.boundsInRoot() }
             .graphicsLayer {
                 scaleX = pop.value
                 scaleY = pop.value
@@ -687,7 +704,17 @@ private fun AlarmTile(
                 }
             },
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val r = contentReveal.value
+                    alpha = r
+                    val s = lerp(0.94f, 1f, r)
+                    scaleX = s
+                    scaleY = s
+                },
+        ) {
             DropdownMenu(menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
                 DropdownMenuItem(
                     text = { Text("Delete") },

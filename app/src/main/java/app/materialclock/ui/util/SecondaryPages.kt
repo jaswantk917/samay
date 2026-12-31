@@ -307,8 +307,15 @@ fun <T : Any> SecondaryPageHost(
     }
 
     // Coarse derived flag: flips only twice per open/close cycle (0 recompositions mid-flight).
+    // Card origins (AlarmTile, icon == null) hand off at p=0.018 while the morph container is
+    // still 100% opaque so the landed tile surface blends seamlessly as its details bloom back in.
     val isRouteVisiblyAirborne by remember {
-        derivedStateOf { renderedRoute != null && openProgress.value > 0.001f }
+        derivedStateOf {
+            if (renderedRoute == null) return@derivedStateOf false
+            val p = openProgress.value
+            val isCardOrigin = renderedOrigin != null && renderedOrigin?.icon == null
+            if (isCardOrigin) p > 0.018f else p > 0.001f
+        }
     }
     val airborneRoute = if (isRouteVisiblyAirborne) renderedRoute else null
 
@@ -393,6 +400,7 @@ fun <T : Any> SecondaryPageHost(
                 val originCornerPx = with(density) { activeOrigin.cornerRadius.toPx() }
                 val originTint = activeOrigin.containerColor
                 val originIcon = activeOrigin.icon
+                val isCardOrigin = originIcon == null
                 val originIconTint = activeOrigin.iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant
                 val iconSizePx = with(density) { activeOrigin.iconSize.toPx() }
 
@@ -420,7 +428,13 @@ fun <T : Any> SecondaryPageHost(
                             val p = openProgress.value.coerceIn(0f, 1f)
                             val bp = backProgress.value.coerceIn(0f, 1f)
                             val isAirborne = p < 0.995f || bp > 0.001f
-                            alpha = if (p <= 0.001f) 0f else 1f
+                            alpha = if (isCardOrigin) {
+                                // Reaches 1.0 at p=0.016 (strictly before tile hides at p=0.018),
+                                // then melts cleanly into the landed AlarmTile across p=0.016..0.001.
+                                ((p - 0.001f) / 0.015f).coerceIn(0f, 1f)
+                            } else {
+                                if (p <= 0.001f) 0f else 1f
+                            }
                             if (isAirborne) {
                                 val (curRect, curCornerPx) = currentRectAndCorner(p, bp)
                                 shape = FloatingRectShape(
