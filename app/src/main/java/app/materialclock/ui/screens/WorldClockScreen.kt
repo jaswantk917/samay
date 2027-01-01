@@ -1,5 +1,6 @@
 package app.materialclock.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -36,7 +39,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -49,18 +54,22 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -88,18 +97,17 @@ import kotlin.math.sin
 /**
  * The world clock.
  *
- * Its hero is one dial with a hand per city, each hand tipped with a capsule tinted by whether
- * that city is currently in daytime (`primary`) or night (`secondaryContainer`), so "who is awake"
- * reads as a shape and a colour at a glance.
- *
- * Dragging circularly anywhere around the 360° dial (top half, bottom half, left/right, or by
- * grabbing any city hand directly) rotates all cities 1:1 in lockstep with your finger (±12 hours)
- * in 15-minute steps with hourly haptic ticks.
+ * Offers two synced interactive time-shift heroes:
+ * - **Map**: offline Natural Earth dot-matrix world map with live sunrise/sunset twilight
+ *   separation and 1:1 horizontal daylight scrubbing.
+ * - **Dial**: 360° rotary analog clock with one hand per city tinted by day/night.
  */
 private const val ROW_HEIGHT_DP = 128
 private const val ROW_HEIGHT_LANDSCAPE_DP = 92
 private const val MAX_OFFSET_MINUTES = 12 * 60
 private const val STEP_MINUTES = 15
+
+private enum class WorldHeroMode { MAP, DIAL }
 
 @Composable
 fun WorldClockScreen(
@@ -122,6 +130,8 @@ fun WorldClockScreen(
     val measurer = rememberTextMeasurer()
     val haptics = rememberHaptics()
     val layoutDirection = LocalLayoutDirection.current
+    var heroMode by rememberSaveable { mutableStateOf(WorldHeroMode.MAP) }
+    var highlightedZoneId by remember { mutableStateOf<String?>(null) }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
@@ -140,35 +150,64 @@ fun WorldClockScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(0.42f)
+                        .weight(0.46f)
                         .fillMaxHeight()
                         .padding(top = topPad + 2.dp, bottom = bottomPad),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    CityDial(
-                        cities = cities,
-                        nowUtcMillis = effectiveMillis,
-                        offsetMinutes = offsetMinutes,
-                        onOffsetMinutesChange = onOffsetMinutesChange,
-                        measurer = measurer,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .sizeIn(maxWidth = 248.dp, maxHeight = 248.dp)
-                            .aspectRatio(1f, matchHeightConstraintsFirst = true),
-                    )
-                    BackToNowChip(
-                        visible = offsetMinutes != 0,
-                        onReset = {
-                            haptics.play(Haptic.Threshold)
-                            onOffsetMinutesChange(0)
+                    HeroModeToggle(
+                        mode = heroMode,
+                        onSelect = {
+                            haptics.play(Haptic.Segment)
+                            heroMode = it
                         },
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
+                    AnimatedContent(
+                        targetState = heroMode,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "worldHeroLandscape",
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) { mode ->
+                        if (mode == WorldHeroMode.MAP) {
+                            WorldSolarMapCard(
+                                cities = cities,
+                                home = home,
+                                nowUtcMillis = effectiveMillis,
+                                offsetMinutes = offsetMinutes,
+                                onOffsetMinutesChange = onOffsetMinutesChange,
+                                highlightedZoneId = highlightedZoneId,
+                                compact = true,
+                            )
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CityDial(
+                                    cities = cities,
+                                    nowUtcMillis = effectiveMillis,
+                                    offsetMinutes = offsetMinutes,
+                                    onOffsetMinutesChange = onOffsetMinutesChange,
+                                    measurer = measurer,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .sizeIn(maxWidth = 220.dp, maxHeight = 220.dp)
+                                        .aspectRatio(1f, matchHeightConstraintsFirst = true),
+                                )
+                                BackToNowChip(
+                                    visible = offsetMinutes != 0,
+                                    onReset = {
+                                        haptics.play(Haptic.Threshold)
+                                        onOffsetMinutesChange(0)
+                                    },
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 LazyColumn(
-                    modifier = Modifier.weight(0.58f).fillMaxHeight(),
+                    modifier = Modifier.weight(0.54f).fillMaxHeight(),
                     contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -179,6 +218,9 @@ fun WorldClockScreen(
                             nowUtcMillis = effectiveMillis,
                             use24h = use24h,
                             showSeconds = settings.showSeconds && offsetMinutes == 0,
+                            onTap = {
+                                highlightedZoneId = if (highlightedZoneId == city.zone.id) null else city.zone.id
+                            },
                             onRemove = { onRemove(city) },
                             rowHeight = ROW_HEIGHT_LANDSCAPE_DP.dp,
                             horizontalOuterPadding = 0.dp,
@@ -193,27 +235,58 @@ fun WorldClockScreen(
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                item {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CityDial(
-                            cities = cities,
-                            nowUtcMillis = effectiveMillis,
-                            offsetMinutes = offsetMinutes,
-                            onOffsetMinutesChange = onOffsetMinutesChange,
-                            measurer = measurer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 54.dp, end = 54.dp, top = 4.dp, bottom = 12.dp)
-                                .aspectRatio(1f),
-                        )
-                        BackToNowChip(
-                            visible = offsetMinutes != 0,
-                            onReset = {
-                                haptics.play(Haptic.Threshold)
-                                onOffsetMinutesChange(0)
+                item(key = "world-hero") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        HeroModeToggle(
+                            mode = heroMode,
+                            onSelect = {
+                                haptics.play(Haptic.Segment)
+                                heroMode = it
                             },
-                            modifier = Modifier.padding(bottom = 12.dp),
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
                         )
+                        AnimatedContent(
+                            targetState = heroMode,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "worldHeroPortrait",
+                        ) { mode ->
+                            if (mode == WorldHeroMode.MAP) {
+                                WorldSolarMapCard(
+                                    cities = cities,
+                                    home = home,
+                                    nowUtcMillis = effectiveMillis,
+                                    offsetMinutes = offsetMinutes,
+                                    onOffsetMinutesChange = onOffsetMinutesChange,
+                                    highlightedZoneId = highlightedZoneId,
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                )
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CityDial(
+                                        cities = cities,
+                                        nowUtcMillis = effectiveMillis,
+                                        offsetMinutes = offsetMinutes,
+                                        onOffsetMinutesChange = onOffsetMinutesChange,
+                                        measurer = measurer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 54.dp, end = 54.dp, top = 4.dp, bottom = 12.dp)
+                                            .aspectRatio(1f),
+                                    )
+                                    BackToNowChip(
+                                        visible = offsetMinutes != 0,
+                                        onReset = {
+                                            haptics.play(Haptic.Threshold)
+                                            onOffsetMinutesChange(0)
+                                        },
+                                        modifier = Modifier.padding(bottom = 12.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 items(cities, key = { it.zone.id }) { city ->
@@ -223,11 +296,83 @@ fun WorldClockScreen(
                         nowUtcMillis = effectiveMillis,
                         use24h = use24h,
                         showSeconds = settings.showSeconds && offsetMinutes == 0,
+                        onTap = {
+                            highlightedZoneId = if (highlightedZoneId == city.zone.id) null else city.zone.id
+                        },
                         onRemove = { onRemove(city) },
                         modifier = Modifier.animateItem(),
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeroModeToggle(
+    mode: WorldHeroMode,
+    onSelect: (WorldHeroMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = CircleShape,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeroModePill(
+                label = "Map",
+                icon = Icons.Rounded.Public,
+                selected = mode == WorldHeroMode.MAP,
+                onClick = { if (mode != WorldHeroMode.MAP) onSelect(WorldHeroMode.MAP) },
+            )
+            HeroModePill(
+                label = "Dial",
+                icon = Icons.Rounded.Schedule,
+                selected = mode == WorldHeroMode.DIAL,
+                onClick = { if (mode != WorldHeroMode.DIAL) onSelect(WorldHeroMode.DIAL) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroModePill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val press = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "heroModeFill",
+    )
+    val ink by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "heroModeInk",
+    )
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = fill,
+        contentColor = ink,
+        interactionSource = press,
+        modifier = Modifier.pressScale(press, pressed = 0.94f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelLargeEmphasized)
         }
     }
 }
@@ -450,6 +595,7 @@ private fun CityRow(
     showSeconds: Boolean,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    onTap: () -> Unit = {},
     rowHeight: Dp = ROW_HEIGHT_DP.dp,
     horizontalOuterPadding: Dp = 16.dp,
 ) {
@@ -501,7 +647,10 @@ private fun CityRow(
                     hapticFeedbackEnabled = false,
                     onLongClick = { haptics.play(Haptic.Hold); menu = true },
                     onLongClickLabel = "Remove",
-                    onClick = {},
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        onTap()
+                    },
                 )
                 .semantics {
                     customActions = listOf(
