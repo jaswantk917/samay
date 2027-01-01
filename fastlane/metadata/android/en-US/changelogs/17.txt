@@ -1,0 +1,3 @@
+• Interactive offline Solar World Map on World Clock with a quick Map | Dial switcher (portrait and 2-pane landscape)
+• Real seasonal sunrise and sunset twilight curves over a Natural Earth dot-matrix map, live subsolar noon beacon, and exact pins for your saved cities
+• Drag horizontally across the map to scrub daylight 1:1 under your finger (±12h), synced with all city rows and the rotary dial, and tap any city row to spotlight its pin
